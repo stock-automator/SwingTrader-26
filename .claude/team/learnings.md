@@ -1,6 +1,7 @@
 # Team learnings
 
 <!-- newest operational lessons pinned here until the next /retro files them -->
+- 2026-11-28 [domain-expert] [domain] When the stop or entry falls inside the same 5-minute bar, results depend on the guessed order: the breakout ranged from -0.14R to +0.36R until 1-minute bars settled it near 0. Run both bounds first, and fetch finer bars if they disagree. (pm-breakout)
 - 2026-11-28 [developer] [bug] `DatetimeIndex.equals` is False between a parquet-read `[us]` index and a built `[ns]` one, so a first-bar check rejected 70% of real days while synthetic tests passed. Compare wall-clock times, and give tests one fixture with `.as_unit("us")`. (open-candle, c64f1c3)
 - 2026-11-28 [domain-expert] [domain] A day-trade benchmark must not hold the overnight gap: SPY close-to-close x exposure on gap-up days inflated the hurdle 2-4x. Use open-to-close, and match direction for a short book. (open-candle)
 - 2026-11-23 [domain-expert] [domain] Before trusting any backtest, scan the cache for >40% one-day moves that revert within 5 bars. ~130 tickers had spliced bars from an old sync, and one short showed a fake $28k loss. (c66eba3)
