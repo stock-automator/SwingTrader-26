@@ -1,6 +1,6 @@
 # Spec draft: gap-up open-candle day trade (for A to refine, Gate 1)
 
-Status: DRAFT, 2026-11-28. No code until A answers the questions below.
+Status: REFINED, 2026-11-28. Awaiting A's Gate 1 OK before code.
 
 ## Idea (A's words)
 
@@ -35,43 +35,38 @@ edge". The genuinely new parts are the premarket RVOL filter, the fade
 - **New download needed only for premarket RVOL**: Alpaca SIP 04:00-09:30
   bars on candidate days (est. similar to last time, ~30 min, 3,000 requests).
 
-## Proposed defaults (pre-registered; change any you disagree with)
+## Rules (answers from the trader review, 2026-11-28; awaiting A's Gate 1 OK)
 
-1. Gap: open / prev close - 1 ≥ **3%**, open ≥ $5, 20-day ADV ≥ 1M shares.
-2. RVOL: premarket volume 04:00-09:25 ÷ mean premarket volume of the 20 prior
-   sessions, ≥ **2x**. Rank by RVOL, ties by gap. Top 5. (Fallback if
-   premarket history is thin: first-candle volume ÷ (ADV/78).)
-3. Direction: first candle closes green → long; red → short; doji (|close-open|
-   < 0.1% of price) → skip.
-4. Entry: at the first candle's close (next bar's open + slippage).
+1. Gap: open / prev close - 1 ≥ **3%**, open ≥ $5, 20-day ADV ≥ 1M shares,
+   premarket volume (04:00-09:25) ≥ **100k shares**.
+2. RVOL: premarket volume ÷ mean premarket volume of the 20 prior sessions,
+   ≥ 2x. Rank by RVOL, ties by gap. Top 5. Needs the new premarket download.
+3. Direction: first candle green → long; red → short (the fade); doji
+   (|close-open| < 0.1% of price) → skip. Long and short reported separately.
+4. Entry: **break of the candle high (long) / low (short)** before 11:00, filled
+   at the level or the bar's open if it gaps through, plus slippage.
+   Variant: entry at the candle close (next bar's open).
 5. Stop: candle low (long) / high (short). Skip if risk < 0.2% or > 3% of price.
-6. Targets: 2R and 3R tested as separate variants (no scaling out).
-7. Exit: target, stop, or **15:55 close**; a bar touching both counts as stop.
-8. Sizing: $10k start, 1% of equity risked per trade, 25% notional cap per
-   name, whole shares, max 5 open at once, flat every night.
-9. Costs: 0.05% slippage per side, plus a 0.10% rerun; report break-even cost.
-   Shorts flagged for borrow; SSR names (down 10%) can't short on a downtick.
+6. Targets: 2R and 3R as separate runs (no scaling out).
+7. Exit: target, stop, or 15:55 close. Variant: 11:30 time stop. A bar
+   touching both stop and target counts as the stop.
+8. Sizing: $10k start, 1% of equity at risk per trade, 25% notional cap per
+   name, whole shares, max 5 open at once, flat every night. **No PDT limit**
+   (Trading 212, non-US account).
+9. Costs: 0.05% slippage per side, 0.10% stress rerun; report break-even cost.
+   Shorts flagged for borrow; SSR not modelled (gap-ups rarely trigger it).
 10. Periods: build 2016-2022, test 2023-2026-11-20, rules frozen before test.
     Benchmark: SPY total return and exposure-matched SPY.
 11. Pass bar (paper only until met): positive expectancy after costs in build
     AND test, beats exposure-matched SPY in test, ≥100 test trades.
 
-Variants: 2 candles × 2 targets × {long only, short only, both} = 12 rows,
-the same count as last time, so one lucky row is chance (say so in the report).
+## Primary test vs sensitivity checks
 
-## Questions for A
+All variants: 2 candles × 2 entries × 2 targets × 2 exits × 2 directions = 32
+rows. With that many, a couple will look good by chance. So one combination
+is pre-registered as **primary**: 5-min candle, break entry, 2R, 15:55 exit,
+long and short each judged on its own. The other rows are sensitivity checks
+and can't "pass" alone. A variant only counts if it wins in build too, and
+then it's confirmed in test.
 
-1. **Gap threshold**: 3% (fewer, stronger gaps) or 2% (like last time)?
-2. **RVOL**: premarket-volume RVOL (new download, closer to how you'd scan
-   live) or first-candle RVOL (no download, but ranks after the open)?
-3. **Direction on a gap-up**: short when the first candle is red (a fade), or
-   long-only?
-4. **Entry**: close of the first candle (your wording), or the break of its
-   high/low (what failed last time)? I suggest close, with break as a check.
-5. **Account size / PDT**: $10k with the 3-day-trades-per-5-days rule, or
-   assume ≥$25k (no PDT limit)? With PDT, 5 picks a day can't all be traded.
-6. **Exit**: 15:55 flat, or an earlier time stop (e.g. 11:30 if neither hit)?
-7. **Costs**: 0.05%/side OK, with a 0.10% stress rerun?
-8. **Tier**: this is strategy math, which our process calls "full". Fine to
-   run it as standard (one build + one review) since it's a backtest only,
-   no orders?
+Tier: standard (one build + one review). Backtest only, no orders.
