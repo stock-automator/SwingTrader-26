@@ -101,17 +101,15 @@ def simulate_open_candle(
     no_first_bar, data_mismatch, doji, small_risk, large_risk, no_trigger,
     vwap_block or traded."""
     n = p.candle_minutes // 5
-    starts = (
-        pd.date_range(
-            pd.Timestamp.combine(day.index[0].date(), SESSION_OPEN),
-            periods=n,
-            freq="5min",
-            tz=day.index.tz,
-        )
-        if len(day)
-        else None
-    )
-    if len(day) < n or starts is None or not day.index[:n].equals(starts):
+    # Compare wall-clock times, not index dtypes (parquet reads back [us]).
+    want = [
+        (
+            pd.Timestamp.combine(pd.Timestamp("2000-01-01"), SESSION_OPEN)
+            + pd.Timedelta(minutes=5 * j)
+        ).time()
+        for j in range(n)
+    ]
+    if len(day) < n or [ts.time() for ts in day.index[:n]] != want:
         return {"status": "no_first_bar"}
     o = day["Open"].to_numpy(float)
     h = day["High"].to_numpy(float)
@@ -264,9 +262,11 @@ def run_oc_portfolio(
 
 
 def exposure_matched_spy(
-    spy_close: pd.Series, exposure: pd.Series, start_equity: float
+    spy: pd.DataFrame, exposure: pd.Series, start_equity: float
 ) -> pd.Series:
-    """SPY's daily return scaled by the same day's time-weighted exposure,
-    compounded. `spy_close` includes the close before the first session."""
-    r = spy_close.pct_change().reindex(exposure.index).fillna(0.0)
+    """SPY's open-to-close return scaled by the same day's time-weighted
+    exposure, compounded: a benchmark that, like the strategy, is never
+    held overnight. `spy` has `Open` and `Close` on the exposure's days."""
+    spy = spy.reindex(exposure.index)
+    r = (spy["Close"] / spy["Open"] - 1).fillna(0.0)
     return (1 + r * exposure).cumprod() * start_equity

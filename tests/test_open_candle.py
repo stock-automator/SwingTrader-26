@@ -354,3 +354,25 @@ def test_exposure_is_time_weighted_notional_share():
     rows = [trade("A", "10:00", "12:55", entry=100.0, stop=95.0, exit_=100.0)]
     res = run_oc_portfolio(pd.DataFrame(rows), pd.DatetimeIndex([DAY]))
     assert res.exposure.iloc[0] == pytest.approx(0.2 * 36 / 78)
+
+
+def test_microsecond_index_from_parquet_is_accepted():
+    # Bars read back from parquet carry a datetime64[us] index; the first-bar
+    # check once compared index dtypes and rejected 70% of real days.
+    df = green_day()
+    df.index = df.index.as_unit("us")
+    put(df, "09:45", 101.2, 101.8, 101.1, 101.7)
+    assert simulate_open_candle(df, P0)["status"] == "traded"
+    p15 = OCParams(slippage=0.0, candle_minutes=15)
+    assert simulate_open_candle(df, p15)["status"] != "no_first_bar"
+
+
+def test_exposure_matched_spy_uses_spy_open_to_close_not_the_overnight_gap():
+    # Gap-up days are often market gap-up days; a day trade never holds the
+    # overnight gap, so the benchmark must not either.
+    from backend.app.quant.intraday.open_candle import exposure_matched_spy
+
+    days = pd.DatetimeIndex(["2024-03-04", "2024-03-05"])
+    spy = pd.DataFrame({"Open": [110.0, 100.0], "Close": [121.0, 100.0]}, index=days)
+    curve = exposure_matched_spy(spy, pd.Series([0.5, 0.5], index=days), 10_000)
+    assert curve.iloc[-1] == pytest.approx(10_000 * (1 + 0.1 * 0.5))

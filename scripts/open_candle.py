@@ -94,6 +94,7 @@ def all_symbols() -> list[str]:
     return sorted(set(universe_symbols()) | set(membership()["ticker"]))
 
 
+@functools.lru_cache(maxsize=1)
 def spy_daily() -> pd.DataFrame:
     df = flatten_columns(pd.read_parquet(ROOT / "data" / "raw" / "SPY.parquet"))
     return df[~df.index.duplicated(keep="last")].sort_index()
@@ -377,7 +378,8 @@ def period_metrics(setups, days, spy_close, direction, **kw) -> dict:
     prior = spy_close[spy_close.index < days[0]].iloc[-1:]
     spy = pd.concat([prior, spy_close.reindex(days)])
     m = summarize(res, spy)
-    matched = exposure_matched_spy(spy, res.exposure, res.start_equity)
+    spy_oc = spy_daily()[["Open", "Close"]].astype(float)
+    matched = exposure_matched_spy(spy_oc, res.exposure, res.start_equity)
     m["spy_matched_return"] = float(matched.iloc[-1] / res.start_equity - 1)
     m["avg_exposure"] = float(res.exposure.mean())
     m["skipped"] = res.skipped
