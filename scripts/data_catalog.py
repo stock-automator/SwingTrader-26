@@ -122,6 +122,18 @@ DATASETS = [
         "Read together with " "gap_bars_5m; only shortlisted ticker-days.",
     ),
     Dataset(
+        "shortlist_bars_1m",
+        D / "intraday" / "shortlist_bars_1m",
+        "1-minute bars for the large-cap gap-up shortlist days (point-in-time "
+        "S&P 500, RVOL rank)",
+        "Alpaca SIP",
+        "1 min",
+        "regular 09:30-16:00",
+        "split",
+        "scripts/open_candle.py download-1m",
+        "Shortlisted days only.",
+    ),
+    Dataset(
         "smallcap_premarket_5m",
         D / "intraday" / "smallcap_premarket_5m",
         "5-minute premarket bars of small/mid-cap common stocks (raw_broad, "

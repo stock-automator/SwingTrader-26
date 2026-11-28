@@ -131,3 +131,26 @@ def test_break_in_the_first_bar_has_no_range_yet():
     df = session(101.0)
     put(df, "09:30", 101.0, 102.4, 100.0, 102.3)
     assert simulate_pm_breakout(df, PMH, PML, P0)["status"] == "first_bar_break"
+
+
+def test_inclusive_range_stop_is_the_optimistic_bound():
+    # Spec reading "bars from 09:30 to the entry bar": the entry bar's own low
+    # counts, and since its order is unknown the bar is not checked for exits.
+    df = session(101.0)
+    put(df, "09:30", 101.0, 101.8, 100.5, 101.5)
+    put(df, "09:35", 101.5, 102.4, 100.0, 102.3)
+    r = simulate_pm_breakout(df, PMH, PML, PMBParams(slippage=0.0, stop="range_incl"))
+    assert r["stop"] == 100.0 and r["exit_reason"] == "eod"
+
+
+def test_inclusive_range_allows_a_first_bar_break():
+    df = session(101.0)
+    put(df, "09:30", 101.0, 102.4, 100.0, 102.3)
+    r = simulate_pm_breakout(df, PMH, PML, PMBParams(slippage=0.0, stop="range_incl"))
+    assert r["status"] == "traded" and r["stop"] == 100.0
+
+
+def test_premarket_levels_on_another_price_scale_are_flagged():
+    df = session(101.0)  # e.g. a split between the two downloads
+    r = simulate_pm_breakout(df, 204.0, 196.0, P0, pm_last=200.0)
+    assert r["status"] == "data_mismatch"

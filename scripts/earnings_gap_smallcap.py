@@ -46,6 +46,7 @@ from open_candle import (  # noqa: E402
     grid,
     period_metrics,
     sessions,
+    simulate_all,
     spy_daily,
     to_markdown,
 )
@@ -58,7 +59,6 @@ from backend.app.quant.intraday.downloader import (  # noqa: E402
 from backend.app.quant.intraday.open_candle import (  # noqa: E402
     ShortlistParams,
     shortlist,
-    simulate_open_candle,
 )
 from backend.app.quant.intraday.premarket import (  # noqa: E402
     premarket_features,
@@ -75,6 +75,7 @@ BARS = INTRADAY / "smallcap_bars"
 BARS_STAGING = INTRADAY / "_staging_smallcap_5m"
 REPORT = ROOT / "data" / "reports" / "earnings_gap_smallcap.json"
 LOOKBACK = 20
+EVENT_COLUMNS = ("ticker", "date", "window", "traded_open", "daily_open", "adv20")
 
 log = logging.getLogger("earnings_gap_smallcap")
 
@@ -101,7 +102,10 @@ def events() -> pd.DataFrame:
         d, raw = load(BROAD / f"{t}.parquet"), load(UNADJ / f"{t}.parquet")
         if d is None:
             continue
-        d = d.reindex(d.index.intersection(days))
+        # Every session in the ticker's span: a missing bar stays NaN, so no
+        # gap or window reaches back past it.
+        span = days[(days >= d.index[0]) & (days <= d.index[-1])]
+        d = d.reindex(span)
         if len(d) <= LOOKBACK:
             continue
         gap = d["Open"] / d["Close"].shift(1) - 1
@@ -129,7 +133,7 @@ def events() -> pd.DataFrame:
                         "adv20": float(adv[d0]),
                     }
                 )
-    out = pd.DataFrame(rows)
+    out = pd.DataFrame(rows, columns=list(EVENT_COLUMNS))
     log.info("%d events on %d tickers", len(out), out["ticker"].nunique())
     return out
 
@@ -190,6 +194,8 @@ def candidates() -> pd.DataFrame:
                 member=True,
             )
             frames.append(row)
+    if not frames:
+        sys.exit("no premarket bars: run download-pm first")
     c = pd.DataFrame(frames).merge(
         spy_gap, left_on="date", right_index=True, how="left"
     )
@@ -224,27 +230,7 @@ def cmd_download_5m(args: argparse.Namespace) -> None:
 
 
 def simulate(sl: pd.DataFrame, p) -> pd.DataFrame:
-    rows = []
-    for t, g in sl.groupby("ticker"):
-        bars = load(BARS / f"{t}.parquet")
-        days = {}
-        if bars is not None:
-            bars.index = bars.index.tz_convert(NY)
-            days = dict(list(bars.groupby(bars.index.tz_localize(None).normalize())))
-        for r in g.itertuples(index=False):
-            base = {
-                "date": r.date,
-                "ticker": t,
-                "spy_gap": r.spy_gap,
-                "pm_gap": r.pm_gap,
-                "pm_rvol": r.pm_rvol,
-            }
-            day = days.get(r.date)
-            if day is None:
-                rows.append({**base, "status": "no_bars"})
-            else:
-                rows.append({**base, **simulate_open_candle(day, p, r.daily_open)})
-    return pd.DataFrame(rows)
+    return simulate_all(sl, {"x": p}, dirs=(BARS,))["x"]
 
 
 def cmd_backtest(args: argparse.Namespace) -> None:
@@ -278,6 +264,7 @@ def cmd_backtest(args: argparse.Namespace) -> None:
                 out["costs"].append(
                     {"slippage": slip, "period": period, "direction": d, **m}
                 )
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(out, indent=2, default=str))
     print(
         json.dumps(

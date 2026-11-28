@@ -72,6 +72,8 @@ PM_STAGING = INTRADAY / "_staging_pm"
 GAP_BARS = INTRADAY / "gap_bars"
 SL_BARS = INTRADAY / "shortlist_bars"
 SL_STAGING = INTRADAY / "_staging_shortlist"
+BARS_1M = INTRADAY / "shortlist_bars_1m"
+BARS_1M_STAGING = INTRADAY / "_staging_shortlist_1m"
 MEMBERSHIP = ROOT / "config" / "sp500_membership.csv"
 EVENTS = ROOT / "data" / "edgar" / "events.parquet"
 REPORT = ROOT / "data" / "reports" / "open_candle.json"
@@ -193,7 +195,7 @@ def pm_fetcher():
     return fetch
 
 
-def regular_fetcher():
+def regular_fetcher(minutes: int = 5):
     from alpaca.data.timeframe import TimeFrame, TimeFrameUnit
 
     client = alpaca_client()
@@ -202,10 +204,26 @@ def regular_fetcher():
         start = pd.Timestamp(f"{day} 09:30", tz=NY)
         end = pd.Timestamp(f"{day} 16:00", tz=NY)
         return bars_request(
-            client, symbols, TimeFrame(5, TimeFrameUnit.Minute), start, end
+            client, symbols, TimeFrame(minutes, TimeFrameUnit.Minute), start, end
         )
 
     return fetch
+
+
+def cmd_download_1m(args: argparse.Namespace) -> None:
+    """1-minute regular-session bars for the primary shortlist, so the order
+    of the entry and the stop inside a 5-minute bar is known."""
+    sl = shortlist_for("rvol", "pit")
+    plan: dict[dt.date, list[str]] = {}
+    for r in sl.itertuples(index=False):
+        plan.setdefault(r.date.date(), []).append(r.ticker)
+    log.info("%d ticker-days on %d sessions", len(sl), len(plan))
+    stats = download_dates(
+        regular_fetcher(1), plan, BARS_1M_STAGING, limiter=RateLimiter(REQUESTS_PER_MIN)
+    )
+    log.info("download %s", stats)
+    rows = consolidate(BARS_1M_STAGING, BARS_1M)
+    log.info("wrote %d tickers, %d bars to %s", len(rows), sum(rows.values()), BARS_1M)
 
 
 def cmd_download_pm(args: argparse.Namespace) -> None:
@@ -315,10 +333,10 @@ def bars_index() -> set[tuple[str, pd.Timestamp]]:
     return have
 
 
-def day_bars(ticker: str) -> dict[pd.Timestamp, pd.DataFrame]:
+def day_bars(ticker: str, dirs=None) -> dict[pd.Timestamp, pd.DataFrame]:
     frames = [
         pd.read_parquet(f / f"{ticker}.parquet")
-        for f in (GAP_BARS, SL_BARS)
+        for f in (dirs or (GAP_BARS, SL_BARS))
         if (f / f"{ticker}.parquet").exists()
     ]
     if not frames:
@@ -335,14 +353,14 @@ def _open_candle(day, p, row) -> dict:
 
 def _pm_breakout(day, p, row) -> dict:
     return simulate_pm_breakout(
-        day, row.pm_high, row.pm_low, p, daily_open=row.daily_open
+        day, row.pm_high, row.pm_low, p, daily_open=row.daily_open, pm_last=row.pm_last
     )
 
 
-def simulate_all(sl: pd.DataFrame, configs: dict, sim=_open_candle) -> dict:
+def simulate_all(sl: pd.DataFrame, configs: dict, sim=_open_candle, dirs=None) -> dict:
     out: dict[str, list] = {k: [] for k in configs}
     for ticker, group in sl.groupby("ticker"):
-        days = day_bars(ticker)
+        days = day_bars(ticker, dirs)
         for row in group.itertuples(index=False):
             base = {
                 "date": row.date,
@@ -468,24 +486,7 @@ def cmd_backtest(args: argparse.Namespace) -> None:
                 out["costs"].append(
                     {"slippage": slip, "period": period, "direction": d, **m}
                 )
-    events = pd.read_parquet(EVENTS)
-    earn = set(zip(events["ticker"], pd.to_datetime(events["day0"])))
-    for period, ds in periods.items():
-        for d in ("long", "short"):
-            s = setups[PRIMARY]
-            res = run_oc_portfolio(s[s["date"].isin(ds)], ds, directions=(d,))
-            t = res.trades
-            flag = np.array(
-                [(a, b) in earn for a, b in zip(t["ticker"], t["date"])], dtype=bool
-            )
-            out["earnings"].append(
-                {
-                    "period": period,
-                    "direction": d,
-                    "earnings": trade_stats(t[flag]),
-                    "other": trade_stats(t[~flag]),
-                }
-            )
+    out["earnings"] = earnings_split(setups[PRIMARY], periods)
     REPORT.parent.mkdir(parents=True, exist_ok=True)
     REPORT.write_text(json.dumps(out, indent=2, default=str))
     log.info("backtest in %.1f min", (time.monotonic() - t0) / 60)
@@ -508,7 +509,7 @@ PMB_PRIMARY = "range-2R-1555"
 
 def pmb_grid() -> dict[str, PMBParams]:
     out = {}
-    for stop in ("range", "pm_level"):
+    for stop in ("range", "range_incl", "pm_level"):
         for target in (2.0, 3.0):
             for exit_bar, exit_name in (
                 (dt.time(15, 55), "1555"),
@@ -526,7 +527,9 @@ def cmd_backtest_pmb(args: argparse.Namespace) -> None:
     periods = {"build": days[days < SPLIT], "test": days[days >= SPLIT]}
     configs = pmb_grid()
     sl = shortlist_for("rvol", "pit")
-    setups = simulate_all(sl, configs, _pm_breakout)
+    dirs = (BARS_1M,) if args.bars == "1m" else None
+    report = PMB_REPORT.with_name(f"pm_breakout_{args.bars}.json")
+    setups = simulate_all(sl, configs, _pm_breakout, dirs)
     p0 = configs[PMB_PRIMARY]
     out: dict = {
         "span": [str(days[0].date()), str(days[-1].date())],
@@ -544,7 +547,7 @@ def cmd_backtest_pmb(args: argparse.Namespace) -> None:
                 out["grid"].append(
                     {"config": name, "period": period, "direction": d, **m}
                 )
-    cur = simulate_all(shortlist_for("rvol", "current"), {"x": p0}, _pm_breakout)
+    cur = simulate_all(shortlist_for("rvol", "current"), {"x": p0}, _pm_breakout, dirs)
     for period, ds in periods.items():
         for d in ("long", "short"):
             m = period_metrics(cur["x"], ds, spy_close, d)
@@ -552,7 +555,7 @@ def cmd_backtest_pmb(args: argparse.Namespace) -> None:
                 {"variant": "current_universe", "period": period, "direction": d, **m}
             )
     for slip in (0.0, 0.0005, 0.001):
-        s = simulate_all(sl, {"x": replace(p0, slippage=slip)}, _pm_breakout)["x"]
+        s = simulate_all(sl, {"x": replace(p0, slippage=slip)}, _pm_breakout, dirs)["x"]
         for period, ds in periods.items():
             for d in ("long", "short"):
                 m = period_metrics(s, ds, spy_close, d)
@@ -560,7 +563,8 @@ def cmd_backtest_pmb(args: argparse.Namespace) -> None:
                     {"slippage": slip, "period": period, "direction": d, **m}
                 )
     out["earnings"] = earnings_split(setups[PMB_PRIMARY], periods)
-    PMB_REPORT.write_text(json.dumps(out, indent=2, default=str))
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(json.dumps(out, indent=2, default=str))
     print(
         json.dumps(
             {k: out[k] for k in ("span", "shortlist_rows", "status_counts")},
@@ -674,7 +678,9 @@ def main() -> None:
     d.add_argument("--sample", type=int, default=0)
     sub.add_parser("download-5m")
     sub.add_parser("backtest")
-    sub.add_parser("backtest-pmb")
+    b = sub.add_parser("backtest-pmb")
+    b.add_argument("--bars", choices=("5m", "1m"), default="5m")
+    sub.add_parser("download-1m")
     args = ap.parse_args()
     {
         "download-daily": cmd_download_daily,
@@ -682,6 +688,7 @@ def main() -> None:
         "download-5m": cmd_download_5m,
         "backtest": cmd_backtest,
         "backtest-pmb": cmd_backtest_pmb,
+        "download-1m": cmd_download_1m,
     }[args.cmd](args)
 
 

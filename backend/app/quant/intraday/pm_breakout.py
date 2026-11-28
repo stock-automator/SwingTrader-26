@@ -7,7 +7,10 @@ trades below it. The first break wins; a bar breaking both is skipped. Fill
 at the level, or at the bar's open if it opens beyond it, plus slippage.
 Stop: the opening range so far (low / high of the completed bars before the
 entry bar; a break inside the first bar has no range yet and is skipped as
-`first_bar_break`), or the opposite premarket level. Risk
+`first_bar_break`: the pessimistic bound), `range_incl` (through the entry
+bar, whose exits are then not checked: the optimistic bound), or the
+opposite premarket level. Premarket levels more than 10% from the 09:30 open
+are treated as another price scale (`data_mismatch`). Risk
 must be 0.2%-3% of the price. Exits as in `resolve_exit`.
 """
 
@@ -25,7 +28,7 @@ from .gap_and_go import resolve_exit
 
 @dataclass(frozen=True)
 class PMBParams:
-    stop: str = "range"  # or "pm_level"
+    stop: str = "range"  # or "range_incl", "pm_level"
     target_r: float = 2.0
     exit_bar: time = time(15, 55)
     last_entry: time = time(9, 45)
@@ -33,6 +36,8 @@ class PMBParams:
     min_risk_pct: float = 0.002
     max_risk_pct: float = 0.03
     max_open_mismatch: float = 0.03
+    #: Premarket last vs the 09:30 open beyond this = bars on another scale.
+    max_pm_mismatch: float = 0.10
 
 
 def simulate_pm_breakout(
@@ -41,6 +46,7 @@ def simulate_pm_breakout(
     pm_low: float,
     p: PMBParams,
     daily_open: float | None = None,
+    pm_last: float | None = None,
 ) -> dict[str, Any]:
     """`status`: no_first_bar, no_premarket, data_mismatch, both_levels,
     no_trigger, first_bar_break, small_risk, large_risk or traded."""
@@ -56,6 +62,12 @@ def simulate_pm_breakout(
         daily_open is not None
         and pd.notna(daily_open)
         and abs(o[0] / daily_open - 1) > p.max_open_mismatch
+    ):
+        return {"status": "data_mismatch"}
+    if (
+        pm_last is not None
+        and pd.notna(pm_last)
+        and abs(o[0] / pm_last - 1) > p.max_pm_mismatch
     ):
         return {"status": "data_mismatch"}
     long_ok, short_ok = o[0] < pm_high, o[0] > pm_low
@@ -77,6 +89,8 @@ def simulate_pm_breakout(
         if j == 0:
             return {"direction": direction, "status": "first_bar_break"}
         stop = lo[:j].min() if long else h[:j].max()
+    elif p.stop == "range_incl":
+        stop = lo[: j + 1].min() if long else h[: j + 1].max()
     elif p.stop == "pm_level":
         stop = pm_low if long else pm_high
     else:
@@ -91,7 +105,12 @@ def simulate_pm_breakout(
     if risk / entry > p.max_risk_pct:
         return {**res, "status": "large_risk"}
     target = entry + sign * p.target_r * risk
-    k, reason, px = resolve_exit(o, h, lo, c, times, j, stop, target, long, p.exit_bar)
+    # With the entry bar's own extreme as the stop, that bar's order is
+    # unknown, so exits are checked from the next bar (optimistic bound).
+    start = j + 1 if p.stop == "range_incl" and j + 1 < len(day) else j
+    k, reason, px = resolve_exit(
+        o, h, lo, c, times, start, stop, target, long, p.exit_bar
+    )
     exit_px = px * (1 - sign * p.slippage)
     return {
         **res,

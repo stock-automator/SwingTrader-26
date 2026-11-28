@@ -2,59 +2,175 @@
 
 Spec: `docs/specs/pm-breakout-spec.md` part A (Gate 1: A, "use best
 judgement"). Code: `backend/app/quant/intraday/pm_breakout.py`; run:
-`python scripts/open_candle.py backtest-pmb`; tests:
-`tests/test_pm_breakout.py`. Raw numbers: `data/reports/pm_breakout.json`.
+`python scripts/open_candle.py backtest-pmb --bars 1m` (and `--bars 5m`);
+tests: `tests/test_pm_breakout.py`. Raw numbers:
+`data/reports/pm_breakout_1m.json`, `pm_breakout_5m.json`.
 
 ## Verdict
 
-**No edge. Paper only.** The pre-registered primary (stop at the opening
-range so far, 2R, exit 15:55) failed. Longs made +0.104R in build but lost
--0.137R in test. Shorts were +0.122R and +0.076R, but on only 44 and 24
-trades. None of the four results is statistically significant (|t| ≤ 1.0).
+**No edge. Paper only.** The definitive run uses 1-minute bars. On 5-minute
+bars the result hung on the unknown order of prices inside the entry bar:
+the primary long in test ranged from -0.14R (stop checked on the entry bar)
+to +0.36R (entry bar ignored). So I fetched 1-minute bars for all 3,333
+shortlist days (1.3M bars) and reran the same rules.
 
-Half of the shortlist broke its premarket level inside the first 5-minute
-bar (1,633 of 3,333). Those have no opening range yet, so the primary skips
-them. That is why it trades so little.
+Primary on 1-minute bars (stop at the opening range so far, 2R, exit 15:55,
+0.05% slippage):
 
-The variant with the stop at the opposite premarket level trades more, and
-it was positive in all four cells:
+| Period | Side | Trades | Win | Exp (R) | Return |
+|---|---|---|---|---|---|
+| Build 2016-22 | Long | 367 | 42.2% | +0.068 | +4.3% |
+| Build 2016-22 | Short | 139 | 43.2% | +0.015 | +0.3% |
+| Test 2023-26 | Long | 251 | 37.5% | -0.046 | -0.6% |
+| Test 2023-26 | Short | 64 | 43.8% | +0.003 | +1.5% |
 
-| Period | Side | Trades | Exp (R) | t |
-|---|---|---|---|---|
-| Build | Long | 203 | 0.025 | 0.3 |
-| Build | Short | 137 | 0.117 | 1.3 |
-| Test | Long | 110 | 0.114 | 1.2 |
-| Test | Short | 57 | 0.198 | 1.4 |
+SPY returned +112.8% and +96.5% over the same periods. At 0.10% slippage
+every cell is negative. The opposite-premarket-level stop, which looked good
+on 5-minute bars, is flat on 1-minute bars (build long -0.005R).
 
-It is 1 of 8 variants, none of its results is significant, and its returns are small (+7% in
-test against SPY's +96.5%). It is worth carrying into forward paper trading, not
-into money.
-
-Earnings days again carry the long side. Primary long trades on earnings days
-made +0.29R in build and +0.31R in test, while non-earnings trades made
--0.15R and -0.37R. That matches the open-candle test, on the same
-large-cap data.
+**Earnings days again carry it.** Primary trades on earnings days made
++0.14R / +0.10R (long / short) in build and +0.23R / +0.23R in test. Trades
+on other days made -0.00R / -0.11R and -0.24R / -0.21R. This is the third
+test on the same large-cap data that shows this split.
 
 ## Rules as tested
 
-Same shortlist, portfolio and costs as docs/open-candle.md. PM high/low are
-the high/low of the 04:00-09:25 5-minute bars. Long: open below PM high, and
-a bar starting 09:30-09:40 trades above it. Short: the mirror on PM low. The
-first break wins, and a bar breaking both is skipped. Fill at the level, or
-at the open if the bar gaps through. The stop is the low or high of the
-completed bars before the entry bar (primary), or the opposite PM level.
-Risk must be 0.2-3% of the price.
+Same shortlist, portfolio and costs as docs/open-candle.md.
+- PM high and low: the high and low of the 04:00-09:25 bars.
+- Long: the stock opens below PM high, and a bar starting 09:30-09:44 trades
+  above it.
+- Short: the mirror on PM low.
+- The first break wins. A bar that breaks both levels is skipped.
+- Fill at the level, or at the bar's open if it gaps through.
+- Stop (primary): the low (high) of the completed bars before the entry bar.
+  A break inside the first bar has no range yet, so it is skipped (976 days on
+  1-minute bars).
+- Risk must be 0.2-3% of the price. Levels more than 10% from the open count
+  as a data mismatch.
 
-Status counts (primary): 1,633 first-bar breaks, 1,293 no break by 09:45,
-231 traded, 128 risk over 3%, 42 bars broke both levels and 6
-open-mismatch skips.
+Status counts (primary, 1-minute bars): 1,292 no break by 09:45, 976 broke
+in the first minute, 823 traded, 232 had risk over 3%, 5 broke both levels
+in one bar, and 5 had no 09:30 bar.
 
-Bug found and fixed before these numbers: the first run used the entry bar's
-own low as the stop, so most trades "stopped" on their fill bar (-0.9R
-average). The stop now uses only completed bars (test
-`test_range_stop_uses_bars_before_the_entry_bar`).
+Bug found and fixed: the first 5-minute run used the entry bar's own low as
+the stop, so most trades "stopped" on their fill bar (-0.9R average).
 
-## Full tables (script output)
+## Full tables: 1-minute bars (definitive)
+
+#### Grid, build, long
+
+| Config | Trades | Win | PF | Exp (R) | Total | Max DD | Sharpe | Exposure | SPY matched | SPY B&H |
+|---|---|---|---|---|---|---|---|---|---|---|
+| range-2R-1555 **(primary)** | 367 | 42.2% | 1.05 | 0.068 | 4.3% | -16.3% | 0.18 | 1.7% | 3.6% | 112.8% |
+| range-2R-1130 | 367 | 41.1% | 0.99 | 0.029 | -1.1% | -17.0% | -0.03 | 0.7% | 1.2% | 112.8% |
+| range-3R-1555 | 367 | 39.2% | 1.10 | 0.090 | 8.5% | -15.4% | 0.31 | 2.2% | 5.8% | 112.8% |
+| range-3R-1130 | 367 | 39.5% | 1.00 | 0.024 | -0.1% | -16.7% | 0.01 | 0.8% | 1.5% | 112.8% |
+| range_incl-2R-1555 | 755 | 42.8% | 1.07 | 0.142 | 11.2% | -19.0% | 0.36 | 2.0% | 3.7% | 112.8% |
+| range_incl-2R-1130 | 755 | 42.5% | 1.04 | 0.127 | 5.9% | -18.8% | 0.21 | 1.0% | 1.4% | 112.8% |
+| range_incl-3R-1555 | 753 | 38.1% | 1.16 | 0.228 | 28.3% | -15.6% | 0.70 | 2.7% | 7.0% | 112.8% |
+| range_incl-3R-1130 | 753 | 38.6% | 1.09 | 0.182 | 14.3% | -15.3% | 0.42 | 1.2% | 2.1% | 112.8% |
+| pm_level-2R-1555 | 213 | 43.7% | 0.94 | -0.005 | -3.0% | -11.4% | -0.12 | 1.8% | 6.3% | 112.8% |
+| pm_level-2R-1130 | 213 | 46.0% | 0.96 | 0.004 | -1.8% | -10.0% | -0.08 | 0.7% | 1.7% | 112.8% |
+| pm_level-3R-1555 | 213 | 43.2% | 1.00 | 0.015 | -0.2% | -11.1% | 0.01 | 2.0% | 6.6% | 112.8% |
+| pm_level-3R-1130 | 213 | 46.0% | 1.00 | 0.022 | 0.2% | -9.8% | 0.03 | 0.7% | 1.7% | 112.8% |
+
+#### Grid, build, short
+
+| Config | Trades | Win | PF | Exp (R) | Total | Max DD | Sharpe | Exposure | SPY matched | SPY B&H |
+|---|---|---|---|---|---|---|---|---|---|---|
+| range-2R-1555 **(primary)** | 139 | 43.2% | 1.01 | 0.015 | 0.3% | -6.0% | 0.03 | 0.9% | 0.3% | 112.8% |
+| range-2R-1130 | 139 | 43.9% | 0.92 | -0.052 | -1.9% | -4.4% | -0.13 | 0.4% | -0.1% | 112.8% |
+| range-3R-1555 | 139 | 41.7% | 1.04 | 0.050 | 1.1% | -6.5% | 0.08 | 1.1% | 0.4% | 112.8% |
+| range-3R-1130 | 139 | 43.2% | 0.98 | -0.032 | -0.5% | -4.8% | -0.03 | 0.4% | -0.1% | 112.8% |
+| range_incl-2R-1555 | 227 | 41.4% | 0.99 | 0.031 | -0.3% | -5.8% | -0.01 | 1.0% | 0.4% | 112.8% |
+| range_incl-2R-1130 | 227 | 41.4% | 0.92 | -0.016 | -3.2% | -6.2% | -0.19 | 0.4% | 0.0% | 112.8% |
+| range_incl-3R-1555 | 227 | 39.6% | 1.08 | 0.125 | 3.5% | -4.0% | 0.19 | 1.2% | 0.5% | 112.8% |
+| range_incl-3R-1130 | 227 | 40.5% | 1.06 | 0.092 | 2.6% | -4.3% | 0.15 | 0.5% | -0.1% | 112.8% |
+| pm_level-2R-1555 | 148 | 48.6% | 1.05 | 0.033 | 1.5% | -4.7% | 0.10 | 1.2% | -0.5% | 112.8% |
+| pm_level-2R-1130 | 148 | 47.3% | 0.92 | -0.031 | -2.4% | -4.6% | -0.16 | 0.4% | -0.2% | 112.8% |
+| pm_level-3R-1555 | 148 | 48.6% | 1.00 | 0.006 | 0.0% | -4.2% | 0.01 | 1.4% | -1.2% | 112.8% |
+| pm_level-3R-1130 | 148 | 47.3% | 0.89 | -0.053 | -3.2% | -4.9% | -0.23 | 0.5% | -0.3% | 112.8% |
+
+#### Grid, test, long
+
+| Config | Trades | Win | PF | Exp (R) | Total | Max DD | Sharpe | Exposure | SPY matched | SPY B&H |
+|---|---|---|---|---|---|---|---|---|---|---|
+| range-2R-1555 **(primary)** | 251 | 37.5% | 0.99 | -0.046 | -0.6% | -8.5% | -0.01 | 2.1% | 0.7% | 96.5% |
+| range-2R-1130 | 251 | 37.5% | 0.93 | -0.077 | -3.6% | -8.7% | -0.20 | 0.9% | 0.5% | 96.5% |
+| range-3R-1555 | 251 | 36.3% | 0.99 | -0.045 | -0.8% | -9.0% | -0.01 | 2.8% | 2.5% | 96.5% |
+| range-3R-1130 | 251 | 36.7% | 0.94 | -0.070 | -3.2% | -8.4% | -0.16 | 1.1% | 0.8% | 96.5% |
+| range_incl-2R-1555 | 610 | 40.2% | 1.01 | 0.079 | 1.3% | -10.9% | 0.09 | 2.8% | 1.6% | 96.5% |
+| range_incl-2R-1130 | 610 | 40.2% | 0.97 | 0.066 | -2.8% | -12.2% | -0.10 | 1.3% | 1.0% | 96.5% |
+| range_incl-3R-1555 | 610 | 36.6% | 1.10 | 0.165 | 13.0% | -13.0% | 0.48 | 3.8% | 3.5% | 96.5% |
+| range_incl-3R-1130 | 610 | 36.9% | 1.06 | 0.146 | 6.5% | -12.2% | 0.28 | 1.6% | 1.4% | 96.5% |
+| pm_level-2R-1555 | 117 | 48.7% | 1.13 | 0.036 | 3.5% | -4.7% | 0.28 | 1.8% | 1.4% | 96.5% |
+| pm_level-2R-1130 | 117 | 47.9% | 1.17 | 0.045 | 4.3% | -4.5% | 0.36 | 0.7% | 0.2% | 96.5% |
+| pm_level-3R-1555 | 117 | 48.7% | 1.13 | 0.034 | 3.6% | -5.9% | 0.28 | 2.0% | 1.2% | 96.5% |
+| pm_level-3R-1130 | 117 | 47.9% | 1.20 | 0.057 | 5.1% | -4.8% | 0.41 | 0.7% | 0.3% | 96.5% |
+
+#### Grid, test, short
+
+| Config | Trades | Win | PF | Exp (R) | Total | Max DD | Sharpe | Exposure | SPY matched | SPY B&H |
+|---|---|---|---|---|---|---|---|---|---|---|
+| range-2R-1555 **(primary)** | 64 | 43.8% | 1.10 | 0.003 | 1.5% | -3.9% | 0.18 | 0.8% | -0.7% | 96.5% |
+| range-2R-1130 | 64 | 40.6% | 0.85 | -0.067 | -2.1% | -5.7% | -0.25 | 0.3% | -0.2% | 96.5% |
+| range-3R-1555 | 64 | 43.8% | 1.12 | 0.030 | 1.8% | -3.9% | 0.21 | 0.9% | -0.8% | 96.5% |
+| range-3R-1130 | 64 | 40.6% | 0.82 | -0.071 | -2.4% | -5.8% | -0.29 | 0.3% | -0.2% | 96.5% |
+| range_incl-2R-1555 | 142 | 43.7% | 1.06 | 0.117 | 1.7% | -5.2% | 0.16 | 1.0% | -0.3% | 96.5% |
+| range_incl-2R-1130 | 142 | 43.7% | 1.00 | 0.107 | 0.0% | -5.3% | 0.02 | 0.4% | 0.0% | 96.5% |
+| range_incl-3R-1555 | 142 | 40.1% | 1.12 | 0.166 | 3.6% | -5.4% | 0.31 | 1.2% | -0.5% | 96.5% |
+| range_incl-3R-1130 | 142 | 40.1% | 1.04 | 0.141 | 1.0% | -5.5% | 0.10 | 0.5% | -0.1% | 96.5% |
+| pm_level-2R-1555 | 60 | 53.3% | 1.42 | 0.140 | 5.2% | -2.9% | 0.57 | 1.0% | 0.0% | 96.5% |
+| pm_level-2R-1130 | 60 | 53.3% | 1.39 | 0.105 | 4.3% | -2.7% | 0.52 | 0.4% | -0.0% | 96.5% |
+| pm_level-3R-1555 | 60 | 53.3% | 1.42 | 0.144 | 5.2% | -2.9% | 0.56 | 1.1% | -0.5% | 96.5% |
+| pm_level-3R-1130 | 60 | 53.3% | 1.33 | 0.084 | 3.6% | -2.7% | 0.45 | 0.4% | -0.1% | 96.5% |
+
+#### Filters on primary, build
+
+| Variant | Trades | Win | PF | Exp (R) | Total | Max DD | Sharpe | Exposure | SPY matched | SPY B&H |
+|---|---|---|---|---|---|---|---|---|---|---|
+| current_universe long | 290 | 41.7% | 0.99 | 0.051 | -0.8% | -13.8% | -0.02 | 1.3% | 3.2% | 112.8% |
+| current_universe short | 110 | 44.5% | 1.04 | 0.014 | 0.9% | -5.8% | 0.08 | 0.7% | 0.0% | 112.8% |
+
+#### Costs on primary, build
+
+| Slippage/side | Trades | Win | PF | Exp (R) | Total | Max DD | Sharpe | Exposure | SPY matched | SPY B&H |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0.00% long | 369 | 43.6% | 1.18 | 0.158 | 14.5% | -13.2% | 0.56 | 1.6% | 2.9% | 112.8% |
+| 0.00% short | 144 | 45.1% | 1.16 | 0.083 | 4.6% | -4.3% | 0.30 | 0.9% | 0.2% | 112.8% |
+| 0.05% long | 367 | 42.2% | 1.05 | 0.068 | 4.3% | -16.3% | 0.18 | 1.7% | 3.6% | 112.8% |
+| 0.05% short | 139 | 43.2% | 1.01 | 0.015 | 0.3% | -6.0% | 0.03 | 0.9% | 0.3% | 112.8% |
+| 0.10% long | 364 | 40.9% | 0.94 | -0.008 | -4.8% | -20.2% | -0.18 | 1.7% | 3.4% | 112.8% |
+| 0.10% short | 138 | 41.3% | 0.88 | -0.053 | -3.5% | -7.3% | -0.23 | 0.9% | 0.5% | 112.8% |
+
+#### Filters on primary, test
+
+| Variant | Trades | Win | PF | Exp (R) | Total | Max DD | Sharpe | Exposure | SPY matched | SPY B&H |
+|---|---|---|---|---|---|---|---|---|---|---|
+| current_universe long | 226 | 37.2% | 0.98 | -0.050 | -1.1% | -7.9% | -0.04 | 2.0% | 0.1% | 96.5% |
+| current_universe short | 59 | 47.5% | 1.22 | 0.092 | 2.9% | -3.9% | 0.34 | 0.7% | -0.7% | 96.5% |
+
+#### Costs on primary, test
+
+| Slippage/side | Trades | Win | PF | Exp (R) | Total | Max DD | Sharpe | Exposure | SPY matched | SPY B&H |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0.00% long | 255 | 37.6% | 1.06 | -0.001 | 3.3% | -8.5% | 0.20 | 2.1% | 0.8% | 96.5% |
+| 0.00% short | 65 | 44.6% | 1.18 | 0.092 | 2.7% | -4.3% | 0.31 | 0.7% | -0.6% | 96.5% |
+| 0.05% long | 251 | 37.5% | 0.99 | -0.046 | -0.6% | -8.5% | -0.01 | 2.1% | 0.7% | 96.5% |
+| 0.05% short | 64 | 43.8% | 1.10 | 0.003 | 1.5% | -3.9% | 0.18 | 0.8% | -0.7% | 96.5% |
+| 0.10% long | 250 | 36.4% | 0.91 | -0.101 | -5.4% | -9.4% | -0.28 | 2.2% | 0.8% | 96.5% |
+| 0.10% short | 62 | 43.5% | 1.01 | -0.047 | 0.2% | -4.3% | 0.03 | 0.7% | -1.2% | 96.5% |
+
+#### Earnings-day trades (primary)
+
+| Period | Dir | Earnings trades | Win | Exp (R) | Other trades | Win | Exp (R) |
+|---|---|---|---|---|---|---|---|
+| build | long | 186 | 45.7% | 0.136 | 181 | 38.7% | -0.003 |
+| build | short | 82 | 47.6% | 0.099 | 57 | 36.8% | -0.105 |
+| test | long | 106 | 48.1% | 0.225 | 145 | 29.7% | -0.244 |
+| test | short | 31 | 51.6% | 0.226 | 33 | 36.4% | -0.207 |
+
+## Full tables: 5-minute bars (for comparison)
 
 #### Grid, build, long
 
@@ -64,6 +180,10 @@ average). The stop now uses only completed bars (test
 | range-2R-1130 | 101 | 43.6% | 1.02 | 0.024 | 0.3% | -6.1% | 0.04 | 0.3% | 0.8% | 112.8% |
 | range-3R-1555 | 101 | 48.5% | 1.15 | 0.065 | 2.9% | -5.3% | 0.23 | 0.8% | 3.5% | 112.8% |
 | range-3R-1130 | 101 | 42.6% | 0.96 | -0.026 | -0.7% | -6.3% | -0.05 | 0.3% | 0.9% | 112.8% |
+| range_incl-2R-1555 | 722 | 46.5% | 1.13 | 0.244 | 21.8% | -15.7% | 0.59 | 2.3% | 4.7% | 112.8% |
+| range_incl-2R-1130 | 722 | 45.4% | 1.07 | 0.218 | 11.4% | -15.0% | 0.35 | 1.1% | 1.8% | 112.8% |
+| range_incl-3R-1555 | 721 | 42.0% | 1.19 | 0.336 | 38.2% | -12.5% | 0.83 | 3.1% | 7.1% | 112.8% |
+| range_incl-3R-1130 | 721 | 41.6% | 1.13 | 0.289 | 22.6% | -11.7% | 0.58 | 1.4% | 2.2% | 112.8% |
 | pm_level-2R-1555 | 203 | 45.3% | 0.98 | 0.025 | -0.9% | -9.7% | -0.03 | 1.8% | 6.3% | 112.8% |
 | pm_level-2R-1130 | 203 | 46.8% | 1.02 | 0.038 | 0.7% | -7.5% | 0.05 | 0.7% | 1.7% | 112.8% |
 | pm_level-3R-1555 | 203 | 44.3% | 1.02 | 0.034 | 1.0% | -9.6% | 0.06 | 1.9% | 6.7% | 112.8% |
@@ -77,6 +197,10 @@ average). The stop now uses only completed bars (test
 | range-2R-1130 | 44 | 54.5% | 1.22 | 0.066 | 1.3% | -2.5% | 0.19 | 0.2% | 0.2% | 112.8% |
 | range-3R-1555 | 44 | 54.5% | 1.17 | 0.133 | 1.3% | -3.3% | 0.17 | 0.5% | 1.2% | 112.8% |
 | range-3R-1130 | 44 | 54.5% | 1.25 | 0.091 | 1.5% | -2.6% | 0.22 | 0.2% | 0.2% | 112.8% |
+| range_incl-2R-1555 | 218 | 50.0% | 1.19 | 0.238 | 8.2% | -4.2% | 0.44 | 1.1% | 0.2% | 112.8% |
+| range_incl-2R-1130 | 218 | 48.2% | 1.08 | 0.163 | 3.1% | -4.1% | 0.19 | 0.5% | -0.0% | 112.8% |
+| range_incl-3R-1555 | 218 | 48.6% | 1.32 | 0.375 | 14.7% | -4.0% | 0.68 | 1.3% | 0.3% | 112.8% |
+| range_incl-3R-1130 | 218 | 47.7% | 1.25 | 0.302 | 10.3% | -4.0% | 0.53 | 0.5% | -0.1% | 112.8% |
 | pm_level-2R-1555 | 137 | 53.3% | 1.21 | 0.117 | 6.2% | -3.7% | 0.40 | 1.2% | -0.3% | 112.8% |
 | pm_level-2R-1130 | 137 | 51.1% | 1.07 | 0.038 | 1.8% | -2.9% | 0.14 | 0.4% | -0.2% | 112.8% |
 | pm_level-3R-1555 | 137 | 53.3% | 1.18 | 0.092 | 5.1% | -3.3% | 0.33 | 1.4% | -1.0% | 112.8% |
@@ -90,6 +214,10 @@ average). The stop now uses only completed bars (test
 | range-2R-1130 | 62 | 40.3% | 0.79 | -0.090 | -2.7% | -5.6% | -0.40 | 0.3% | 0.1% | 96.5% |
 | range-3R-1555 | 62 | 33.9% | 0.67 | -0.210 | -5.2% | -8.6% | -0.69 | 1.0% | 0.0% | 96.5% |
 | range-3R-1130 | 62 | 38.7% | 0.71 | -0.146 | -3.7% | -5.7% | -0.59 | 0.3% | 0.1% | 96.5% |
+| range_incl-2R-1555 | 573 | 50.4% | 1.36 | 0.362 | 46.8% | -7.1% | 1.55 | 3.6% | 2.4% | 96.5% |
+| range_incl-2R-1130 | 573 | 50.8% | 1.32 | 0.339 | 37.8% | -8.1% | 1.37 | 1.7% | 1.3% | 96.5% |
+| range_incl-3R-1555 | 573 | 47.1% | 1.52 | 0.504 | 76.4% | -5.5% | 1.94 | 5.0% | 5.0% | 96.5% |
+| range_incl-3R-1130 | 573 | 48.3% | 1.48 | 0.476 | 61.3% | -4.9% | 1.78 | 2.1% | 1.8% | 96.5% |
 | pm_level-2R-1555 | 110 | 50.9% | 1.29 | 0.114 | 7.4% | -4.1% | 0.57 | 1.8% | 1.4% | 96.5% |
 | pm_level-2R-1130 | 110 | 50.0% | 1.32 | 0.101 | 7.0% | -4.0% | 0.58 | 0.6% | 0.2% | 96.5% |
 | pm_level-3R-1555 | 110 | 50.9% | 1.31 | 0.114 | 7.8% | -4.0% | 0.58 | 2.0% | 1.3% | 96.5% |
@@ -103,6 +231,10 @@ average). The stop now uses only completed bars (test
 | range-2R-1130 | 24 | 45.8% | 1.23 | 0.056 | 0.9% | -1.9% | 0.19 | 0.2% | -0.1% | 96.5% |
 | range-3R-1555 | 24 | 50.0% | 1.50 | 0.105 | 2.3% | -1.4% | 0.42 | 0.5% | -0.2% | 96.5% |
 | range-3R-1130 | 24 | 45.8% | 1.15 | 0.037 | 0.6% | -1.9% | 0.14 | 0.2% | -0.1% | 96.5% |
+| range_incl-2R-1555 | 136 | 45.6% | 1.05 | 0.155 | 1.6% | -4.3% | 0.15 | 1.2% | 0.3% | 96.5% |
+| range_incl-2R-1130 | 136 | 47.1% | 1.04 | 0.160 | 1.0% | -5.6% | 0.11 | 0.5% | 0.4% | 96.5% |
+| range_incl-3R-1555 | 136 | 44.9% | 1.17 | 0.286 | 5.3% | -4.3% | 0.43 | 1.5% | 0.3% | 96.5% |
+| range_incl-3R-1130 | 136 | 46.3% | 1.13 | 0.268 | 3.7% | -4.4% | 0.33 | 0.6% | 0.3% | 96.5% |
 | pm_level-2R-1555 | 57 | 54.4% | 1.63 | 0.198 | 6.9% | -2.9% | 0.76 | 1.0% | 0.0% | 96.5% |
 | pm_level-2R-1130 | 57 | 57.9% | 1.66 | 0.168 | 6.1% | -2.6% | 0.76 | 0.4% | -0.0% | 96.5% |
 | pm_level-3R-1555 | 57 | 54.4% | 1.61 | 0.198 | 6.8% | -2.9% | 0.73 | 1.1% | -0.5% | 96.5% |
