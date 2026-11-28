@@ -70,3 +70,35 @@ and can't "pass" alone. A variant only counts if it wins in build too, and
 then it's confirmed in test.
 
 Tier: standard (one build + one review). Backtest only, no orders.
+
+## Data storage and catalogue (A's request, 2026-11-28)
+
+- Every download is kept: premarket bars go to `data/intraday/premarket_bars/<TICKER>.parquet`
+  (04:00-09:30, SIP, split-adjusted), resumable, never re-fetched when present.
+- New `data/CATALOG.md`, written by a script from the files on disk (not by hand,
+  so it can't drift): dataset, source, bar size, session, tickers, date range,
+  row count, adjustment, path, which script made it, and known gaps. Today's
+  sets: daily `raw`/`raw_pit`/`raw_broad`/`raw_etf`, 5-min `gap_bars`, SPY 30-min,
+  EDGAR earnings `events.parquet`, `sp500_membership.csv`.
+- Known limit to record: `gap_bars` holds only days with a ≥1.6% gap, not
+  every day, so it can't serve a strategy that needs normal days.
+- Any future strategy checks the catalogue first and downloads only what's missing.
+
+## Proposed additions (not approved; A to choose)
+
+Data for all of these is already on disk except where noted.
+
+| # | Proposal | My view |
+|---|---|---|
+| P1 | Tag earnings-day gaps (EDGAR `events.parquet`, 32k filings) and report them separately | **Yes.** Report only, not a filter. Earnings gaps and news-less gaps behave differently. |
+| P2 | VWAP filter: long only above VWAP, short only below | **Variant only.** With a break entry before 11:00 it mostly repeats the candle colour. |
+| P3 | Market filter: skip longs when SPY gaps down / is weak at the open | **Yes, as a variant.** Uses SPY's own open gap. No ES/premarket SPY on disk, so it'd need a download. |
+| P4 | Out-of-sample holdout 2023+, settings chosen on 2016-2022 | **Already in** rule 10. |
+| P5 | Survivorship-safe universe: point-in-time S&P 500 (`config/sp500_membership.csv`, 724 names since 2015) | **Yes** for the S&P part. Removed names need intraday bars too (extra download; may be partial). Nasdaq-100 history isn't on disk. |
+| P6 | Max 2-3 concurrent trades instead of 5 | **Yes, 3.** Five 1% bets on one gap-up morning are largely one correlated bet. |
+
+My own addition: P7, rank by **gap relative to SPY's gap** (a 3% gap on a +2% market day
+isn't news). Cheap, uses data on disk.
+
+Every filter added after seeing results is a new test, so I'd fix P1, P5, P6 and P7 into
+the primary now and keep P2/P3 as variants.
