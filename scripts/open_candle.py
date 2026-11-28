@@ -127,7 +127,9 @@ def alpaca_client(timeout: float = 60.0):
     return client
 
 
-def bars_request(client, symbols, timeframe, start, end) -> pd.DataFrame:
+def bars_request(
+    client, symbols, timeframe, start, end, adjustment: str = "split"
+) -> pd.DataFrame:
     from alpaca.data.enums import Adjustment, DataFeed
     from alpaca.data.requests import StockBarsRequest
 
@@ -138,7 +140,7 @@ def bars_request(client, symbols, timeframe, start, end) -> pd.DataFrame:
         start=start.to_pydatetime(),
         end=end.to_pydatetime(),
         feed=DataFeed.SIP,
-        adjustment=Adjustment.SPLIT,
+        adjustment=Adjustment(adjustment),
     )
     df = client.get_stock_bars(req).df
     if df.empty:
