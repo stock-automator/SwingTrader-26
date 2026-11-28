@@ -107,6 +107,8 @@ def test_naive_premarket_stamps_are_utc():
     # 00:30 UTC on 01-03 is 19:30 NY on 01-02: not a 01-03 premarket bar.
     days = pd.bdate_range("2024-01-02", periods=2)
     idx = pd.to_datetime(["2024-01-03 00:30", "2024-01-03 13:00"])
-    pm = pd.DataFrame({"Close": [1.0, 2.0], "Volume": [5.0, 7.0]}, index=idx)
+    pm = pd.DataFrame(
+        {"High": 2.0, "Low": 1.0, "Close": [1.0, 2.0], "Volume": [5.0, 7.0]}, index=idx
+    )
     f = premarket_features(pm, daily(days), lookback=1, min_periods=1)
     assert f.loc[days[1], "pm_volume"] == 12.0 - 5.0

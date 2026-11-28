@@ -50,3 +50,21 @@ entry, 2R, 15:55, long and short separately.
    Same mirrored for shorts?
 3. B: small/mid caps (B1), forward paper (B2), or both?
 4. Shorts: does your Trading 212 account allow shorting (CFD) or long only?
+
+## Gate 1 (2026-11-28) and pre-registration for B1
+
+A: "Use best judgement and yes short and long". Chosen: stop = opening range
+so far (opposite PM level as a variant), "opens lower" = 09:30 open below PM
+high (mirrored for shorts), longs and shorts, B1 (small/mid caps) now.
+
+B1 rules, fixed before any small/mid-cap result is seen:
+- Universe: `data/raw_broad` EDGAR-classified common stocks, active and
+  delisted, minus every universe.json and past S&P 500 symbol.
+- Day: an earnings day 0 (`data/raw_broad/_events.parquet`).
+- Shortlist: premarket gap ≥ 3%, traded (unadjusted) open ≥ $5, 20-day ADV
+  ≥ 1M, premarket volume ≥ 100k, premarket RVOL ≥ 2x; top 5 by RVOL.
+- Primary: open-candle 5-min, break entry, 2R, 15:55 exit, long and short
+  judged separately; same portfolio. Costs 0.05% per side, stress 0.10% and
+  0.20% (small caps trade wider). Build 2016-2022, test 2023-2026.
+- Bars: Alpaca SIP, all-adjusted (to match `raw_broad` daily closes);
+  premarket fetched only for each event's day and its 20 prior sessions.

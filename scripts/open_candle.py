@@ -54,6 +54,10 @@ from backend.app.quant.intraday.open_candle import (  # noqa: E402
     shortlist,
     simulate_open_candle,
 )
+from backend.app.quant.intraday.pm_breakout import (  # noqa: E402
+    PMBParams,
+    simulate_pm_breakout,
+)
 from backend.app.quant.intraday.portfolio import summarize  # noqa: E402
 from backend.app.quant.intraday.premarket import (  # noqa: E402
     premarket_features,
@@ -323,9 +327,17 @@ def day_bars(ticker: str) -> dict[pd.Timestamp, pd.DataFrame]:
     return {d: g for d, g in bars.groupby(bars.index.tz_localize(None).normalize())}
 
 
-def simulate_all(
-    sl: pd.DataFrame, configs: dict[str, OCParams]
-) -> dict[str, pd.DataFrame]:
+def _open_candle(day, p, row) -> dict:
+    return simulate_open_candle(day, p, daily_open=row.daily_open)
+
+
+def _pm_breakout(day, p, row) -> dict:
+    return simulate_pm_breakout(
+        day, row.pm_high, row.pm_low, p, daily_open=row.daily_open
+    )
+
+
+def simulate_all(sl: pd.DataFrame, configs: dict, sim=_open_candle) -> dict:
     out: dict[str, list] = {k: [] for k in configs}
     for ticker, group in sl.groupby("ticker"):
         days = day_bars(ticker)
@@ -343,7 +355,7 @@ def simulate_all(
                 if day is None:
                     out[name].append({**base, "status": "no_bars"})
                 else:
-                    r = simulate_open_candle(day, p, daily_open=row.daily_open)
+                    r = sim(day, p, row)
                     out[name].append({**base, **r})
     return {k: pd.DataFrame(v) for k, v in out.items()}
 
@@ -488,6 +500,97 @@ def cmd_backtest(args: argparse.Namespace) -> None:
     print(to_markdown(out))
 
 
+PMB_REPORT = ROOT / "data" / "reports" / "pm_breakout.json"
+PMB_PRIMARY = "range-2R-1555"
+
+
+def pmb_grid() -> dict[str, PMBParams]:
+    out = {}
+    for stop in ("range", "pm_level"):
+        for target in (2.0, 3.0):
+            for exit_bar, exit_name in (
+                (dt.time(15, 55), "1555"),
+                (dt.time(11, 25), "1130"),
+            ):
+                out[f"{stop}-{target:.0f}R-{exit_name}"] = PMBParams(
+                    stop=stop, target_r=target, exit_bar=exit_bar
+                )
+    return out
+
+
+def cmd_backtest_pmb(args: argparse.Namespace) -> None:
+    spy_close = spy_daily()["Adj Close"].astype(float)
+    days = sessions()
+    periods = {"build": days[days < SPLIT], "test": days[days >= SPLIT]}
+    configs = pmb_grid()
+    sl = shortlist_for("rvol", "pit")
+    setups = simulate_all(sl, configs, _pm_breakout)
+    p0 = configs[PMB_PRIMARY]
+    out: dict = {
+        "span": [str(days[0].date()), str(days[-1].date())],
+        "shortlist_rows": int(len(sl)),
+        "status_counts": setups[PMB_PRIMARY]["status"].value_counts().to_dict(),
+        "grid": [],
+        "filters": [],
+        "costs": [],
+        "earnings": [],
+    }
+    for name, s in setups.items():
+        for period, ds in periods.items():
+            for d in ("long", "short"):
+                m = period_metrics(s, ds, spy_close, d)
+                out["grid"].append(
+                    {"config": name, "period": period, "direction": d, **m}
+                )
+    cur = simulate_all(shortlist_for("rvol", "current"), {"x": p0}, _pm_breakout)
+    for period, ds in periods.items():
+        for d in ("long", "short"):
+            m = period_metrics(cur["x"], ds, spy_close, d)
+            out["filters"].append(
+                {"variant": "current_universe", "period": period, "direction": d, **m}
+            )
+    for slip in (0.0, 0.0005, 0.001):
+        s = simulate_all(sl, {"x": replace(p0, slippage=slip)}, _pm_breakout)["x"]
+        for period, ds in periods.items():
+            for d in ("long", "short"):
+                m = period_metrics(s, ds, spy_close, d)
+                out["costs"].append(
+                    {"slippage": slip, "period": period, "direction": d, **m}
+                )
+    out["earnings"] = earnings_split(setups[PMB_PRIMARY], periods)
+    PMB_REPORT.write_text(json.dumps(out, indent=2, default=str))
+    print(
+        json.dumps(
+            {k: out[k] for k in ("span", "shortlist_rows", "status_counts")},
+            indent=2,
+            default=str,
+        )
+    )
+    print(to_markdown(out, PMB_PRIMARY))
+
+
+def earnings_split(s: pd.DataFrame, periods: dict) -> list[dict]:
+    events = pd.read_parquet(EVENTS)
+    earn = set(zip(events["ticker"], pd.to_datetime(events["day0"])))
+    rows = []
+    for period, ds in periods.items():
+        for d in ("long", "short"):
+            res = run_oc_portfolio(s[s["date"].isin(ds)], ds, directions=(d,))
+            t = res.trades
+            flag = np.array(
+                [(a, b) in earn for a, b in zip(t["ticker"], t["date"])], dtype=bool
+            )
+            rows.append(
+                {
+                    "period": period,
+                    "direction": d,
+                    "earnings": trade_stats(t[flag]),
+                    "other": trade_stats(t[~flag]),
+                }
+            )
+    return rows
+
+
 def pct(x):
     return "n/a" if pd.isna(x) else f"{x * 100:.1f}%"
 
@@ -519,14 +622,14 @@ def row(label, m) -> str:
     return "| " + " | ".join(cells) + " |"
 
 
-def to_markdown(out: dict) -> str:
+def to_markdown(out: dict, primary: str = PRIMARY) -> str:
     lines = []
     for period in ("build", "test"):
         for d in ("long", "short"):
             lines += [f"\n### Grid, {period}, {d}\n", HEAD.format(label="Config")]
             for r in out["grid"]:
                 if r["period"] == period and r["direction"] == d:
-                    mark = " **(primary)**" if r["config"] == PRIMARY else ""
+                    mark = " **(primary)**" if r["config"] == primary else ""
                     lines.append(row(r["config"] + mark, r))
     for period in ("build", "test"):
         lines += [f"\n### Filters on primary, {period}\n", HEAD.format(label="Variant")]
@@ -569,12 +672,14 @@ def main() -> None:
     d.add_argument("--sample", type=int, default=0)
     sub.add_parser("download-5m")
     sub.add_parser("backtest")
+    sub.add_parser("backtest-pmb")
     args = ap.parse_args()
     {
         "download-daily": cmd_download_daily,
         "download-pm": cmd_download_pm,
         "download-5m": cmd_download_5m,
         "backtest": cmd_backtest,
+        "backtest-pmb": cmd_backtest_pmb,
     }[args.cmd](args)
 
 

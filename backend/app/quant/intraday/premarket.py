@@ -35,7 +35,7 @@ def premarket_features(
 ) -> pd.DataFrame:
     """Indexed like `daily` (naive session dates, with `Close`, from the same
     split-adjusted source as `pm_bars`): `pm_volume` (0 when no premarket
-    bar), `pm_last`, `prev_close`, `pm_gap` = pm_last / prev_close - 1 and
+    bar), `pm_last`, `pm_high`, `pm_low`, `prev_close`, `pm_gap` = pm_last / prev_close - 1 and
     `pm_rvol` = pm_volume / mean pm_volume of the prior `lookback` sessions
     (NaN under `min_periods` sessions or a zero baseline)."""
     sessions = daily.index
@@ -46,11 +46,15 @@ def premarket_features(
         day = idx.tz_convert(NY).tz_localize(None).normalize()
         vol = pm_bars["Volume"].groupby(day).sum()
         last = pm_bars["Close"].groupby(day).last()
+        high = pm_bars["High"].groupby(day).max()
+        low = pm_bars["Low"].groupby(day).min()
     else:
-        vol = last = pd.Series(dtype=float)
+        vol = last = high = low = pd.Series(dtype=float)
     out = pd.DataFrame(index=sessions)
     out["pm_volume"] = vol.reindex(sessions, fill_value=0.0).astype(float)
     out["pm_last"] = last.reindex(sessions)
+    out["pm_high"] = high.reindex(sessions)
+    out["pm_low"] = low.reindex(sessions)
     out["prev_close"] = daily["Close"].shift(1)
     out["pm_gap"] = out["pm_last"] / out["prev_close"] - 1
     prior = out["pm_volume"].shift(1).rolling(lookback, min_periods=min_periods).mean()
