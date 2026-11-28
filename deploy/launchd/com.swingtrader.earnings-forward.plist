@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Earnings gap-up forward paper journal (docs/specs/earnings-gap-forward-spec.md).
+     Weekdays 21:40 Mac (UK) time, after the US close. No orders are placed.
+     Install: cp to ~/Library/LaunchAgents and launchctl bootstrap gui/$(id -u) it. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.swingtrader.earnings-forward</string>
+    <key>WorkingDirectory</key><string>/Users/ai-bot/SwingTrader-26</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/bin/python3</string>
+        <string>scripts/earnings_gap_forward.py</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict>
+            <key>Weekday</key><integer>1</integer>
+            <key>Hour</key><integer>21</integer>
+            <key>Minute</key><integer>40</integer>
+        </dict>
+        <dict>
+            <key>Weekday</key><integer>2</integer>
+            <key>Hour</key><integer>21</integer>
+            <key>Minute</key><integer>40</integer>
+        </dict>
+        <dict>
+            <key>Weekday</key><integer>3</integer>
+            <key>Hour</key><integer>21</integer>
+            <key>Minute</key><integer>40</integer>
+        </dict>
+        <dict>
+            <key>Weekday</key><integer>4</integer>
+            <key>Hour</key><integer>21</integer>
+            <key>Minute</key><integer>40</integer>
+        </dict>
+        <dict>
+            <key>Weekday</key><integer>5</integer>
+            <key>Hour</key><integer>21</integer>
+            <key>Minute</key><integer>40</integer>
+        </dict>
+    </array>
+    <key>StandardOutPath</key><string>/Users/ai-bot/SwingTrader-26/logs/earnings_gap_forward.log</string>
+    <key>StandardErrorPath</key><string>/Users/ai-bot/SwingTrader-26/logs/earnings_gap_forward.log</string>
+</dict>
+</plist>
