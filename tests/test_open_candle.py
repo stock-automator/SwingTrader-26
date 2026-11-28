@@ -397,3 +397,9 @@ def test_break_gap_through_beyond_3pct_risk_is_skipped():
     put(df, "09:35", 103.0, 103.1, 102.9, 103.0)  # fill 103 -> risk 3.9%
     r = simulate_open_candle(df, P0)
     assert r["status"] == "large_risk"
+
+
+def test_portfolio_accepts_setups_where_nothing_reached_a_direction():
+    rows = [dict(date=pd.Timestamp(DAY), ticker="X", status="doji", spy_gap=0.0)]
+    res = run_oc_portfolio(pd.DataFrame(rows), pd.DatetimeIndex([DAY]))
+    assert res.trades.empty and res.equity.iloc[-1] == 10_000

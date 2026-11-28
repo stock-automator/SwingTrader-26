@@ -2,8 +2,8 @@
 (docs/specs/earnings-gap-forward-spec.md).
 
 Pure helpers for `scripts/earnings_gap_forward.py`: which session is
-finished, whether a company filed earnings (8-K item 2.02) between the
-prior close and the open, and the JSON journal with its Telegram texts. The
+finished, whether a company's earnings 8-K (item 2.02) has that session as
+day 0, and the JSON journal with its Telegram texts. The
 journal holds one entry per session, replaced on a rerun, and compounds
 equity in date order from `START_EQUITY`.
 """
@@ -11,6 +11,8 @@ equity in date order from `START_EQUITY`.
 from __future__ import annotations
 
 import pandas as pd
+
+from backend.app.data.edgar import earnings_filings
 
 NY = "America/New_York"
 START_EQUITY = 10_000.0
@@ -30,29 +32,33 @@ def completed_session(sessions: pd.DatetimeIndex, now: pd.Timestamp) -> pd.Times
     raise ValueError("no finished session")
 
 
-def earnings_before_open(
+def earnings_day(
     filings: pd.DataFrame, day: pd.Timestamp, prev_day: pd.Timestamp
 ) -> bool:
-    """An original 8-K listing item 2.02, accepted after the prior session's
-    16:00 and before 09:30 on `day` (New York time)."""
+    """An original 8-K listing item 2.02 whose day 0 is `day`: accepted after
+    the prior session's 16:00 and before 16:00 on `day` (New York time), as
+    in the backtest's `edgar.day_zero`. Companies often file the 8-K after
+    the open even when the press release came out before it."""
     if filings.empty:
         return False
-    items = filings["items"].fillna("").astype(str).str.split(",")
-    is_earn = items.apply(lambda xs: "2.02" in [x.strip() for x in xs])
-    f = filings[(filings["form"] == "8-K") & is_earn]
+    f = earnings_filings(filings)
     if f.empty:
         return False
     t = pd.to_datetime(f["acceptanceDateTime"], utc=True).dt.tz_convert(NY)
     lo = pd.Timestamp(f"{prev_day.date()} 16:00", tz=NY)
-    hi = pd.Timestamp(f"{day.date()} 09:30", tz=NY)
+    hi = pd.Timestamp(f"{day.date()} 16:00", tz=NY)
     return bool(((t >= lo) & (t < hi)).any())
 
 
-def update_journal(journal: dict, day: str, shortlist: list, trades: list) -> dict:
+def update_journal(
+    journal: dict, day: str, shortlist: list, trades: list, breakout=None
+) -> dict:
     """`journal` with `day` set (replacing any earlier entry) and equity
     recompounded over all days in date order."""
     days = dict(journal.get("days", {}))
     days[day] = {"shortlist": shortlist, "trades": trades}
+    if breakout is not None:  # logged for comparison, never compounded
+        days[day]["breakout_trades"] = breakout
     equity = START_EQUITY
     ordered = {}
     for d in sorted(days):
@@ -99,10 +105,11 @@ def format_day(day: str, entry: dict) -> str:
 def weekly_summary(journal: dict, today: pd.Timestamp) -> str:
     trades = [t for e in journal.get("days", {}).values() for t in e["trades"]]
     week_start = (today - pd.Timedelta(days=today.weekday())).strftime("%Y-%m-%d")
+    week_end = (pd.Timestamp(week_start) + pd.Timedelta(days=7)).strftime("%Y-%m-%d")
     week = [
         t
         for d, e in journal.get("days", {}).items()
-        if d >= week_start
+        if week_start <= d < week_end
         for t in e["trades"]
     ]
     r = [float(t["r_multiple"]) for t in trades]

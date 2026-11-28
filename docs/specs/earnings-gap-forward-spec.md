@@ -1,7 +1,6 @@
 # Spec draft: forward paper test of earnings-day gap-ups (Gate 1)
 
-Status: DRAFT, 2026-11-28. A said yes to setting it up; rules below need A's OK
-before code.
+Status: APPROVED 2026-11-28 (A: "Yes"): shadow journal + Telegram.
 
 ## Goal
 
@@ -15,8 +14,9 @@ Paper only.
 - Universe: today's S&P 500 + Nasdaq-100 (`config/universe.json`), refreshed
   by the existing universe sync.
 - Shortlist at 09:30 ET: premarket gap ≥ 3%, price ≥ $5, ADV ≥ 1M,
-  premarket volume ≥ 100k, RVOL ≥ 2x, **and an earnings release** (8-K item
-  2.02 filed since the prior close, from EDGAR). Top 5 by RVOL.
+  premarket volume ≥ 100k, RVOL ≥ 2x, **and an earnings release** (an EDGAR 8-K
+  item 2.02 with that session as day 0, as in the backtest; the 8-K often
+  lands after the open even when the release came before it). Top 5 by RVOL.
 - Trade: open-candle primary. First 5-minute candle green → long on a break
   of its high, red → short on a break of its low, before 11:00. Stop at the
   other end, 2R target, out at 15:55. 1% risk, 25% cap, max 3 open, 0.2-3% risk band.
@@ -29,8 +29,8 @@ Paper only.
   frozen rules and appends every shortlisted name and trade to
   `data/reports/earnings_gap_forward.json`. A Telegram line goes out when there
   is a trade, plus a weekly summary. No orders, so nothing can misfire. Fills
-  are simulated with 0.05% slippage on 1-minute bars, which is the same
-  method as the backtest.
+  are simulated with 0.05% slippage on 5-minute bars, the same method as the
+  backtest. The premarket breakout is logged on 1-minute bars.
 - **B. Live paper orders.** At 09:35 ET, place Alpaca paper bracket orders
   (stop-entry, stop and target) through the existing executor guards. This
   gives real paper fills and slippage, but it needs the Mac awake at 09:30-16:00

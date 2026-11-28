@@ -7,18 +7,21 @@ Forward paper journal for earnings-day gap-ups
 
 Run by cron after the US close. For the last finished session (New York
 time) it:
-1. fetches Alpaca split-adjusted daily bars for `config/universe.json`
-   (in memory) and any missing premarket 5-minute days into
-   `data/intraday/premarket_5m/` (stored, resumable);
+1. fetches Alpaca split-adjusted daily bars for `config/universe.json` and
+   the premarket 5-minute bars of the day and its 24 prior sessions, fresh
+   (so a split can't mix bases), and adds missing days to
+   `data/intraday/premarket_5m/`;
 2. builds the frozen shortlist: premarket gap >= 3%, >= $5, ADV >= 1M,
-   premarket volume >= 100k, RVOL >= 2x, and an 8-K item 2.02 filed since
-   the prior close (EDGAR), top 5 by RVOL;
+   premarket volume >= 100k, RVOL >= 2x, and an 8-K item 2.02 whose day 0 is
+   the session (EDGAR, as in the backtest), top 5 by RVOL;
 3. fetches 5- and 1-minute bars for those names (stored), simulates the
-   open-candle primary (judged) and the premarket breakout (logged only)
-   on the journal's equity, and writes `data/reports/earnings_gap_forward.json`
+   open-candle primary on 5-minute bars as in the backtest (judged) and the
+   premarket breakout on 1-minute bars (stored, not compounded) on the
+   journal's equity, and writes `data/reports/earnings_gap_forward.json`
    (one entry per session, replaced on a rerun);
 4. sends the day to Telegram when anything was shortlisted, and a weekly
-   summary on Fridays (skipped with `--no-send`).
+   summary on Fridays (skipped with `--no-send`). Any failed download stops
+   the run before the journal is written, so a gap shows as a missing day.
 """
 
 from __future__ import annotations
@@ -61,10 +64,11 @@ from backend.app.quant.intraday.downloader import (  # noqa: E402
     RateLimiter,
     consolidate,
     download_dates,
+    with_retry,
 )
 from backend.app.quant.intraday.forward import (  # noqa: E402
     completed_session,
-    earnings_before_open,
+    earnings_day,
     format_day,
     update_journal,
     weekly_summary,
@@ -81,8 +85,11 @@ from backend.app.quant.intraday.premarket import (  # noqa: E402
 
 JOURNAL = ROOT / "data" / "reports" / "earnings_gap_forward.json"
 EDGAR_CACHE = ROOT / "data" / "edgar"
-#: Calendar days of daily bars: enough for 20 prior sessions plus holidays.
+#: Calendar days of daily bars before the day: 25+ sessions with holidays.
 DAILY_DAYS = 45
+#: Premarket sessions fetched fresh each run (the day and 20+ before it), so
+#: a split between runs can't mix price or volume bases.
+PM_WINDOW = 25
 
 log = logging.getLogger("earnings_gap_forward")
 
@@ -91,11 +98,12 @@ def universe() -> list[str]:
     return json.loads((ROOT / "config" / "universe.json").read_text())["symbols"]
 
 
-def daily_bars(symbols: list[str], end: pd.Timestamp) -> dict[str, pd.DataFrame]:
+def daily_bars(
+    symbols: list[str], start: pd.Timestamp, end: pd.Timestamp
+) -> dict[str, pd.DataFrame]:
     from alpaca.data.timeframe import TimeFrame
 
     client = alpaca_client()
-    start = end - pd.Timedelta(days=DAILY_DAYS)
     out: dict[str, pd.DataFrame] = {}
     for i in range(0, len(symbols), 100):
         chunk = symbols[i:][:100]
@@ -111,16 +119,41 @@ def daily_bars(symbols: list[str], end: pd.Timestamp) -> dict[str, pd.DataFrame]
     return out
 
 
-def candidates(day, daily, syms) -> pd.DataFrame:
+EMPTY_PM = pd.DataFrame(
+    columns=["Open", "High", "Low", "Close", "Volume"],
+    index=pd.DatetimeIndex([], tz=NY),
+    dtype=float,
+)
+
+
+def premarket_window(days: list) -> dict[str, pd.DataFrame]:
+    """Premarket 5-minute bars of every universe symbol on `days`, fetched
+    in one go (same adjustment basis as today's daily bars)."""
+    fetch, frames = pm_fetcher(), []
+    syms = universe()
+    for day in days:
+        for i in range(0, len(syms), 800):
+            frames.append(with_retry(lambda: fetch(syms[i:][:800], day)))
+    frames = [f for f in frames if not f.empty]
+    if not frames:
+        sys.exit("no premarket bars returned: journal not written")
+    raw = pd.concat(frames, ignore_index=True)
+    raw = raw.rename(columns={c.lower(): c for c in EMPTY_PM.columns})
+    raw = raw.set_index(pd.DatetimeIndex(pd.to_datetime(raw["timestamp"], utc=True)))
+    raw = premarket_only(raw[["symbol"] + list(EMPTY_PM.columns)])
+    return {str(s): g.drop(columns="symbol") for s, g in raw.groupby("symbol")}
+
+
+def candidates(day, daily, syms, pm) -> pd.DataFrame:
     spy = daily["SPY"]
     spy_gap = float(spy["Open"][day] / spy["Close"].shift(1)[day] - 1)
     rows = []
     for sym in syms:
-        d, path = daily.get(sym), PM / f"{sym}.parquet"
-        if d is None or day not in d.index or not path.exists():
+        d = daily.get(sym)
+        if d is None or day not in d.index:
             continue
         d = d[d.index <= day]
-        f = premarket_features(pd.read_parquet(path), d)
+        f = premarket_features(pm.get(sym, EMPTY_PM), d)
         adv20 = d["Volume"].shift(1).rolling(20).mean()
         row = f.loc[day].to_dict()
         row.update(
@@ -136,8 +169,8 @@ def candidates(day, daily, syms) -> pd.DataFrame:
 
 
 def with_earnings(c: pd.DataFrame, day, prev_day) -> pd.DataFrame:
-    """`member` = an earnings 8-K since the prior close, checked only for
-    names that pass every other shortlist rule."""
+    """`member` = an earnings 8-K with `day` as day 0 (as in the backtest),
+    checked only for names that pass every other shortlist rule."""
     pre = shortlist(c, ShortlistParams(top_n=10_000))
     c = c.copy()
     c["member"] = False
@@ -150,7 +183,7 @@ def with_earnings(c: pd.DataFrame, day, prev_day) -> pd.DataFrame:
         if cik is None:
             log.warning("%s: no CIK, treated as no earnings", sym)
             continue
-        earn = earnings_before_open(
+        earn = earnings_day(
             client.filings(cik, since=str(prev_day.date())), day, prev_day
         )
         c.loc[c["ticker"] == sym, "member"] = earn
@@ -160,10 +193,16 @@ def with_earnings(c: pd.DataFrame, day, prev_day) -> pd.DataFrame:
 def fetch_bars(day, tickers: list[str]) -> None:
     plan = {day.date(): tickers}
     limiter = RateLimiter(REQUESTS_PER_MIN)
-    download_dates(regular_fetcher(5), plan, SL_STAGING, limiter=limiter)
-    consolidate(SL_STAGING, SL_BARS)
-    download_dates(regular_fetcher(1), plan, BARS_1M_STAGING, limiter=limiter)
-    consolidate(BARS_1M_STAGING, BARS_1M)
+    for minutes, staging, out in (
+        (5, SL_STAGING, SL_BARS),
+        (1, BARS_1M_STAGING, BARS_1M),
+    ):
+        stats = download_dates(regular_fetcher(minutes), plan, staging, limiter=limiter)
+        if stats["failed"]:
+            sys.exit(
+                f"{minutes}-minute bars for {day.date()} failed: journal not written"
+            )
+        consolidate(staging, out)
 
 
 def trade_rows(t: pd.DataFrame) -> list[dict]:
@@ -207,14 +246,21 @@ def run(args: argparse.Namespace) -> None:
     syms = universe()
     now = pd.Timestamp.now(tz=NY)
     # The free data plan refuses SIP bars from the last 15 minutes.
-    daily = daily_bars(sorted(set(syms) | {"SPY"}), now - pd.Timedelta(minutes=20))
+    latest = now - pd.Timedelta(minutes=20)
+    target = pd.Timestamp(args.day, tz=NY) if args.day else latest
+    end = min(target + pd.Timedelta(days=1), latest)
+    daily = daily_bars(
+        sorted(set(syms) | {"SPY"}), target - pd.Timedelta(days=DAILY_DAYS), end
+    )
     sessions = daily["SPY"].index
     day = pd.Timestamp(args.day) if args.day else completed_session(sessions, now)
     if day not in sessions:
         sys.exit(f"{day.date()} is not a session in the Alpaca daily bars")
     prev_day = sessions[sessions < day][-1]
-    recent = [d.date() for d in sessions[sessions <= day][-25:]]
-    download_dates(
+    recent = [d.date() for d in sessions[sessions <= day][-PM_WINDOW:]]
+    pm = premarket_window(recent)
+    # Keep a copy in the shared premarket store (only missing days are fetched).
+    stats = download_dates(
         pm_fetcher(),
         {d: syms for d in recent},
         PM_STAGING,
@@ -222,37 +268,45 @@ def run(args: argparse.Namespace) -> None:
         limiter=RateLimiter(REQUESTS_PER_MIN),
         session=premarket_only,
     )
-    consolidate(PM_STAGING, PM)
+    if stats["failed"]:
+        log.warning("premarket store not updated for %d days", stats["failed"])
+    else:
+        consolidate(PM_STAGING, PM)
 
-    c = with_earnings(candidates(day, daily, syms), day, prev_day)
+    c = with_earnings(candidates(day, daily, syms, pm), day, prev_day)
     sl = shortlist(c, ShortlistParams())
     log.info("%s: %d candidates, %d earnings shortlist", day.date(), len(c), len(sl))
-    trades = []
+    trades: list[dict] = []
+    breakout: list[dict] = []
+    journal = json.loads(args.journal.read_text()) if args.journal.exists() else {}
     if len(sl):
         fetch_bars(day, sorted(sl["ticker"]))
-        setups = simulate_all(sl, {"p": grid()[PRIMARY]})["p"]
-        log.info("open candle: %s", setups[["ticker", "status"]].to_dict("records"))
-        before = json.loads(args.journal.read_text()) if args.journal.exists() else {}
         # Size off the equity before this day, so a rerun sizes the same.
-        equity = update_journal(before, str(day.date()), [], [])["days"][
+        equity = update_journal(journal, str(day.date()), [], [])["days"][
             str(day.date())
         ]["equity_before"]
-        res = run_oc_portfolio(setups, pd.DatetimeIndex([day]), start_equity=equity)
-        trades = trade_rows(res.trades)
+        one_day = pd.DatetimeIndex([day])
+        setups = simulate_all(sl, {"p": grid()[PRIMARY]})["p"]
+        log.info("open candle: %s", setups[["ticker", "status"]].to_dict("records"))
+        trades = trade_rows(
+            run_oc_portfolio(setups, one_day, start_equity=equity).trades
+        )
         pmb = simulate_all(
             sl, {"p": pmb_grid()[PMB_PRIMARY]}, _pm_breakout, (BARS_1M,)
         )["p"]
-        log.info(
-            "breakout (logged only): %s", pmb[["ticker", "status"]].to_dict("records")
+        log.info("breakout: %s", pmb[["ticker", "status"]].to_dict("records"))
+        breakout = trade_rows(
+            run_oc_portfolio(pmb, one_day, start_equity=equity).trades
         )
     short = [
         {"ticker": r.ticker, "pm_gap": float(r.pm_gap), "pm_rvol": float(r.pm_rvol)}
         for r in sl.itertuples(index=False)
     ]
-    journal = json.loads(args.journal.read_text()) if args.journal.exists() else {}
-    journal = update_journal(journal, str(day.date()), short, trades)
+    journal = update_journal(journal, str(day.date()), short, trades, breakout)
     args.journal.parent.mkdir(parents=True, exist_ok=True)
-    args.journal.write_text(json.dumps(journal, indent=2))
+    tmp = args.journal.with_suffix(".tmp")
+    tmp.write_text(json.dumps(journal, indent=2))
+    tmp.rename(args.journal)  # atomic: a crash never leaves half a journal
     text = format_day(str(day.date()), journal["days"][str(day.date())])
     print(text)
     if not args.no_send:

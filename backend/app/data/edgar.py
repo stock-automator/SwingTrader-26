@@ -132,8 +132,8 @@ class EdgarClient:
         self._clock = clock
         self._last: float | None = None
         self.offline = offline
-        #: Refetch each company's main submission file (its recent filings);
-        #: older paged files never change and stay cached.
+        #: Refetch the ticker map and each company's main submission file
+        #: (its recent filings); older paged files never change and stay cached.
         self.refresh = refresh
         self.requests = 0
 
@@ -181,7 +181,13 @@ class EdgarClient:
 
     def company_tickers(self) -> dict[str, int]:
         """Today's ticker -> CIK, symbols in the membership form (BRK-B)."""
-        body = self._cached(self.cache_dir / "company_tickers.json", TICKERS_URL)
+        path = self.cache_dir / "company_tickers.json"
+        if self.refresh:
+            body = self._fetch(TICKERS_URL)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(body))
+        else:
+            body = self._cached(path, TICKERS_URL)
         out: dict[str, int] = {}
         for row in body.values():
             out.setdefault(row["ticker"].upper().replace(".", "-"), int(row["cik_str"]))

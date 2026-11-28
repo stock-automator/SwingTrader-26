@@ -606,3 +606,13 @@ def test_refresh_refetches_the_recent_submission_but_keeps_old_pages(tmp_path):
     fresh, http = _client(tmp_path, answers, refresh=True)
     fresh.filings(1, since="2015-01-01")
     assert [c[0] for c in http.calls] == [SUB_URL]
+
+
+def test_refresh_refetches_company_tickers(tmp_path):
+    url = "https://www.sec.gov/files/company_tickers.json"
+    old = {"0": {"ticker": "OLD", "cik_str": 1}}
+    new = {"0": {"ticker": "NEW", "cik_str": 2}}
+    client, _ = _client(tmp_path, {url: (200, old)})
+    assert client.company_tickers() == {"OLD": 1}
+    fresh, _ = _client(tmp_path, {url: (200, new)}, refresh=True)
+    assert fresh.company_tickers() == {"NEW": 2}

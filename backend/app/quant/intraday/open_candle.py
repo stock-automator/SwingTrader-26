@@ -212,6 +212,8 @@ def run_oc_portfolio(
     directions: tuple[str, ...] = ("long", "short"),
     market_filter: bool = False,
 ) -> OCResult:
+    if "direction" not in setups:  # no row reached a long/short decision
+        setups = setups.assign(direction=pd.Series(dtype=object))
     s = setups[(setups["status"] == "traded") & setups["direction"].isin(directions)]
     skipped = {"market": 0, "max_open": 0, "size": 0}
     if market_filter and len(s):
