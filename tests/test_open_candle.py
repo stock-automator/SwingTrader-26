@@ -403,3 +403,32 @@ def test_portfolio_accepts_setups_where_nothing_reached_a_direction():
     rows = [dict(date=pd.Timestamp(DAY), ticker="X", status="doji", spy_gap=0.0)]
     res = run_oc_portfolio(pd.DataFrame(rows), pd.DatetimeIndex([DAY]))
     assert res.trades.empty and res.equity.iloc[-1] == 10_000
+
+
+def test_one_minute_bars_build_the_same_5_minute_candle():
+    idx = pd.date_range(f"{DAY} 09:30", periods=390, freq="1min", tz=NY)
+    df = pd.DataFrame(
+        {"Open": 101.0, "High": 101.05, "Low": 100.95, "Close": 101.0, "Volume": 100.0},
+        index=idx,
+    )
+    # 09:30-09:34 make a green candle 100 -> 101, high 101.5, low 99.
+    for m, (o, h, l, c) in enumerate(
+        [
+            (100, 100.5, 99, 100.2),
+            (100.2, 101.5, 100.1, 101),
+            (101, 101.2, 100.8, 101),
+            (101, 101.1, 100.9, 101),
+            (101, 101.1, 100.9, 101.0),
+        ]
+    ):
+        df.iloc[m, :4] = [o, h, l, c]
+    df.loc[pd.Timestamp(f"{DAY} 09:47", tz=NY), ["Open", "High", "Low", "Close"]] = [
+        101.2,
+        101.8,
+        101.1,
+        101.7,
+    ]
+    r = simulate_open_candle(df, OCParams(slippage=0.0, bar_minutes=1))
+    assert r["direction"] == "long" and r["stop"] == 99.0
+    assert r["entry"] == pytest.approx(101.5)
+    assert r["entry_time"] == pd.Timestamp(f"{DAY} 09:47", tz=NY)

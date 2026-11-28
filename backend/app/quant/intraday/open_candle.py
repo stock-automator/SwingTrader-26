@@ -46,6 +46,8 @@ class OCParams:
     max_risk_pct: float = 0.03
     last_entry: time = time(11, 0)
     max_open_mismatch: float = 0.03
+    #: Size of the bars passed in; the candle spans candle_minutes of them.
+    bar_minutes: int = 5
 
 
 @dataclass(frozen=True)
@@ -101,12 +103,12 @@ def simulate_open_candle(
     """One shortlisted ticker-day of 5-minute bars. `status` is one of
     no_first_bar, data_mismatch, doji, small_risk, large_risk, no_trigger,
     vwap_block, gap_past_stop or traded."""
-    n = p.candle_minutes // 5
+    n = p.candle_minutes // p.bar_minutes
     # Compare wall-clock times, not index dtypes (parquet reads back [us]).
     want = [
         (
             pd.Timestamp.combine(pd.Timestamp("2000-01-01"), SESSION_OPEN)
-            + pd.Timedelta(minutes=5 * j)
+            + pd.Timedelta(minutes=p.bar_minutes * j)
         ).time()
         for j in range(n)
     ]
