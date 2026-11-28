@@ -515,6 +515,7 @@ def markdown(report: dict) -> str:
     ls = {p: report["periods"][p]["earnings_long_short"] for p in report["periods"]}
     reasons = ", ".join(f"{k} {v:,}" for k, v in u["not_common_reasons"].items())
     sources = ", ".join(f"{k} {v:,}" for k, v in u["classification_sources"].items())
+    price_test = u.get("price_test", "adjusted bars")
     return f"""# Small and mid caps (cycle 07b)
 
 Generated {report["generated_at"]} by `scripts/run_smallcap.py` in \
@@ -551,8 +552,7 @@ beyond {sc.MAX_JUMP:g}x either way starts a new segment (reused symbols): \
 never reach back across one, and a position held into one is sold at its \
 last close before it (monthly runs, earnings drift and the long-short \
 spreads alike).
-- Price and dollar volume use what traded ({u.get("price_test", "adjusted \
-bars")}): the $5 test on the unadjusted close, and dollar volume (the $5M \
+- Price and dollar volume use what traded ({price_test}): the $5 test on the unadjusted close, and dollar volume (the $5M \
 test, the top-{sc.EXCLUDE_TOP} exclusion and the cost tier) as unadjusted \
 close x unadjusted volume. Adjusted closes are used for returns only.
 - Eligible names per month end from the build start (price >= $5, 20-day \
