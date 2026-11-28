@@ -126,25 +126,9 @@ def simulate_setup(
     risk = sign * (entry - stop)
     target = entry + sign * params.target_r * risk
 
-    last = np.flatnonzero(times <= params.eod_bar)[-1]
-    seg = slice(i, last + 1)
-    stop_hit = (lo[seg] <= stop) if long else (h[seg] >= stop)
-    tgt_hit = (h[seg] >= target) if long else (lo[seg] <= target)
-    hits = np.flatnonzero(stop_hit | tgt_hit)
-    if hits.size:
-        k = i + int(hits[0])
-        # On the entry bar the open came before the fill, so no open gaps.
-        bar_open = o[k] if k > i else None
-        if stop_hit[hits[0]]:
-            reason, px = "stop", stop
-            if bar_open is not None and sign * (bar_open - stop) < 0:
-                px = bar_open
-        else:
-            reason, px = "target", target
-            if bar_open is not None and sign * (bar_open - target) > 0:
-                px = bar_open
-    else:
-        k, reason, px = last, "eod", c[last]
+    k, reason, px = resolve_exit(
+        o, h, lo, c, times, i, stop, target, long, params.eod_bar
+    )
     exit_px = px * (1 - sign * slip)
     return {
         **res,
@@ -157,3 +141,41 @@ def simulate_setup(
         "exit_reason": reason,
         "r_multiple": sign * (exit_px - entry) / risk,
     }
+
+
+def resolve_exit(
+    o: np.ndarray,
+    h: np.ndarray,
+    lo: np.ndarray,
+    c: np.ndarray,
+    times: np.ndarray,
+    i: int,
+    stop: float,
+    target: float,
+    long: bool,
+    eod_bar: time,
+) -> tuple[int, str, float]:
+    """Exit bar, reason (stop, target, eod) and price before slippage for a
+    position entered on bar `i`. A bar touching both counts as the stop; a
+    later bar opening beyond a level fills at its open; otherwise the close
+    of the last bar at or before `eod_bar`."""
+    sign = 1.0 if long else -1.0
+    last = np.flatnonzero(times <= eod_bar)[-1]
+    seg = slice(i, last + 1)
+    stop_hit = (lo[seg] <= stop) if long else (h[seg] >= stop)
+    tgt_hit = (h[seg] >= target) if long else (lo[seg] <= target)
+    hits = np.flatnonzero(stop_hit | tgt_hit)
+    if not hits.size:
+        return int(last), "eod", float(c[last])
+    k = i + int(hits[0])
+    # On the entry bar the open came before the fill, so no open gaps.
+    bar_open = o[k] if k > i else None
+    if stop_hit[hits[0]]:
+        px = stop
+        if bar_open is not None and sign * (bar_open - stop) < 0:
+            px = bar_open
+        return k, "stop", float(px)
+    px = target
+    if bar_open is not None and sign * (bar_open - target) > 0:
+        px = bar_open
+    return k, "target", float(px)

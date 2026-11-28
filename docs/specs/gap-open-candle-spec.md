@@ -102,3 +102,18 @@ isn't news). Cheap, uses data on disk.
 
 Every filter added after seeing results is a new test, so I'd fix P1, P5, P6 and P7 into
 the primary now and keep P2/P3 as variants.
+
+## Gate 1 (2026-11-28)
+
+A approved the spec with P1-P6 ("Yes please" in the project chat). As built:
+primary = 5-min candle, break entry, 2R, 15:55 exit, RVOL rank, point-in-time
+S&P 500 universe, max 3 open; long and short judged separately. VWAP (P2),
+market filter (P3), gap-minus-SPY ranking (P7) and today's universe.json (the
+survivorship-biased comparison) run on the primary only, as variants.
+Nasdaq-100-only names are in the comparison but not the primary (no Nasdaq-100
+membership history).
+
+Data, as built: full-day 30-minute bars were ~6 h from Alpaca, so premarket
+bars are fetched as 5-minute bars, 04:00-09:30, one request per session for
+all 739 symbols (~1 s each). Gaps use Alpaca split-adjusted daily closes so
+prices and volumes share one basis. See docs/data-catalog.md.

@@ -1,4 +1,4 @@
-"""Resumable, rate-limited download of regular-session 5-minute bars.
+"""Resumable, rate-limited download of intraday bars (regular session by default).
 
 `download_dates` fetches one session at a time for every symbol gapping that
 day, in chunks of `chunk` symbols per request, and stages the result as
@@ -86,7 +86,9 @@ def download_dates(
     limiter: RateLimiter | None = None,
     attempts: int = 5,
     sleep: Callable[[float], None] = time.sleep,
+    session: Callable[[pd.DataFrame], pd.DataFrame] = regular_session,
 ) -> dict[str, int]:
+    """`session` keeps the wanted part of each day (default 09:30-16:00)."""
     staging.mkdir(parents=True, exist_ok=True)
     stats = {"fetched": 0, "skipped": 0, "failed": 0, "requests": 0}
     for day in sorted(plan):
@@ -108,7 +110,7 @@ def download_dates(
             stats["failed"] += 1
             continue
         raw = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-        staged = _to_session(raw)
+        staged = _to_session(raw, session)
         tmp = path.with_suffix(".tmp")
         staged.to_parquet(tmp)
         tmp.rename(path)
@@ -116,13 +118,16 @@ def download_dates(
     return stats
 
 
-def _to_session(raw: pd.DataFrame) -> pd.DataFrame:
+def _to_session(
+    raw: pd.DataFrame,
+    session: Callable[[pd.DataFrame], pd.DataFrame] = regular_session,
+) -> pd.DataFrame:
     cols = ["symbol", "timestamp"] + OHLCV
     if raw.empty:
         return pd.DataFrame(columns=cols)
     df = raw.rename(columns={c.lower(): c for c in OHLCV})
     df = df.set_index(pd.DatetimeIndex(pd.to_datetime(df["timestamp"], utc=True)))
-    df = regular_session(df[["symbol"] + OHLCV])
+    df = session(df[["symbol"] + OHLCV])
     return df.rename_axis("timestamp").reset_index()[cols]
 
 
