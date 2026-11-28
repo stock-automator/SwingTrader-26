@@ -597,3 +597,12 @@ def test_exposure_matched_spy_follows_invested_fraction():
     invested = pd.Series([0.5, 0.5, 0.5], index=spy.index)
     curve = ed.exposure_matched(spy, invested, 10_000)
     assert curve.iloc[-1] == pytest.approx(10_000 * 1.05 * 1.05)
+
+
+def test_refresh_refetches_the_recent_submission_but_keeps_old_pages(tmp_path):
+    answers = {SUB_URL: (200, SUBMISSION), PAGE_NEW: (200, PAGE)}
+    client, _ = _client(tmp_path, answers)
+    client.filings(1, since="2015-01-01")
+    fresh, http = _client(tmp_path, answers, refresh=True)
+    fresh.filings(1, since="2015-01-01")
+    assert [c[0] for c in http.calls] == [SUB_URL]

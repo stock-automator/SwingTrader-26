@@ -124,6 +124,7 @@ class EdgarClient:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         offline: bool = False,
+        refresh: bool = False,
     ):
         self.cache_dir = Path(cache_dir)
         self._get = http_get
@@ -131,6 +132,9 @@ class EdgarClient:
         self._clock = clock
         self._last: float | None = None
         self.offline = offline
+        #: Refetch each company's main submission file (its recent filings);
+        #: older paged files never change and stay cached.
+        self.refresh = refresh
         self.requests = 0
 
     def _fetch(self, url: str, params: dict | None = None) -> object:
@@ -183,13 +187,19 @@ class EdgarClient:
             out.setdefault(row["ticker"].upper().replace(".", "-"), int(row["cik_str"]))
         return out
 
-    def submission(self, name: str) -> dict:
+    def submission(self, name: str, fresh: bool = False) -> dict:
         path = self.cache_dir / "submissions" / name
-        return self._cached(path, SUBMISSIONS_URL.format(name=name))
+        url = SUBMISSIONS_URL.format(name=name)
+        if not fresh:
+            return self._cached(path, url)
+        body = self._fetch(url)  # raises on failure; the old copy stays
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(body))
+        return body
 
     def filings(self, cik: int, since: str = HISTORY_START) -> pd.DataFrame:
         """Every filing of `cik` on pages that reach `since` or later."""
-        head = self.submission(f"{_cik10(cik)}.json")
+        head = self.submission(f"{_cik10(cik)}.json", fresh=self.refresh)
         pages = [head["filings"]["recent"]]
         for page in head["filings"].get("files", []):
             if page["filingTo"] >= since:
