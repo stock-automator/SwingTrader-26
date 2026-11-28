@@ -117,7 +117,11 @@ def simulate_open_candle(
     lo = day["Low"].to_numpy(float)
     c = day["Close"].to_numpy(float)
     v = day["Volume"].to_numpy(float)
-    if daily_open and abs(o[0] / daily_open - 1) > p.max_open_mismatch:
+    if (
+        daily_open is not None
+        and pd.notna(daily_open)
+        and abs(o[0] / daily_open - 1) > p.max_open_mismatch
+    ):
         return {"status": "data_mismatch"}
     c_open, c_close = o[0], c[n - 1]
     c_high, c_low = h[:n].max(), lo[:n].min()

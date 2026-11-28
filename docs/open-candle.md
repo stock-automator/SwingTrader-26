@@ -18,6 +18,10 @@ SPY, and more than 100 test trades. But the edge is too small to trust:
   (t = 1.3) and 0.045R in test (t = 0.8). Two of the four test years lost money.
 - It disappears at 0.10% slippage per side (-0.7% in test). Break-even is
   about 0.10%, which is easy to lose on fast opening breaks.
+- The exposure-matched benchmark is long SPY, which lost money on these
+  days (-5.3% build, -2.7% test), so for a short book it is an easy bar.
+  Short SPY at the same exposure made +5.5% build and +2.7% test; the
+  primary short still beats that, but by about 6 and 10 points.
 - It is about 3% a year on $10k, while SPY buy-and-hold returned 96.5% over
   the same test period. Average exposure was 5.6%.
 - The same rules on today's universe (survivorship-biased) gave +5.3% in test
@@ -42,7 +46,7 @@ not used here.
   premarket RVOL of at least 2x the mean of the 20 prior sessions. The stock
   must be an S&P 500 member at the last month-end before the day (point in
   time). The top 5 by RVOL are kept. This gave 3,333 ticker-days on 1,615
-  sessions, about 2 a day; the cap of 5 bound on 147 sessions.
+  sessions, about 2 a day; the cap of 5 dropped names on 100 sessions.
 - **First candle:** green means long, red means short, and a body under 0.1%
   is skipped. The stop is the candle's low (long) or high (short). Trades
   where the candle's risk is outside 0.2-3% of price are skipped. That
@@ -58,7 +62,8 @@ not used here.
   commission. Build and test each start at $10k.
 - **Benchmarks:** SPY total return (buy and hold), and exposure-matched SPY.
   The matched benchmark is SPY's open-to-close return times the strategy's
-  time-weighted exposure that day, so like the strategy it never holds overnight.
+  time-weighted exposure that day, so like the strategy it never holds overnight. It uses SPY's full 09:30-16:00
+  move, while the strategy is mostly in the market from about 09:35 to 11:00.
 - Primary status counts: 1,729 traded, 987 risk outside 0.2-3%, 430 no
   break before 11:00, 181 doji, 6 skipped for an open mismatch over 3%
   between the daily and 5-min data.
