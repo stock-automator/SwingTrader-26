@@ -40,8 +40,10 @@ def premarket_features(
     (NaN under `min_periods` sessions or a zero baseline)."""
     sessions = daily.index
     if len(pm_bars):
-        idx = pm_bars.index.tz_convert(NY) if pm_bars.index.tz else pm_bars.index
-        day = idx.tz_localize(None).normalize() if idx.tz else idx.normalize()
+        idx = pm_bars.index
+        if idx.tz is None:  # naive stamps are UTC, as in premarket_only
+            idx = idx.tz_localize("UTC")
+        day = idx.tz_convert(NY).tz_localize(None).normalize()
         vol = pm_bars["Volume"].groupby(day).sum()
         last = pm_bars["Close"].groupby(day).last()
     else:

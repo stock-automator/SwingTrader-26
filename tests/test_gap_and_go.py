@@ -488,3 +488,36 @@ def test_failed_day_is_not_marked_done(tmp_path):
 def test_intraday_bars_are_git_ignored():
     lines = (ROOT / ".gitignore").read_text().splitlines()
     assert "data/intraday/" in lines or "/data/intraday/" in lines
+
+
+def test_rerun_fetches_only_symbols_added_to_a_staged_day(tmp_path):
+    calls = []
+
+    def fetch(symbols, day):
+        calls.append(tuple(symbols))
+        return fake_bars(symbols, day)
+
+    day = dt.date(2024, 3, 4)
+    download_dates(fetch, {day: ["AAA"]}, tmp_path, limiter=None)
+    calls.clear()
+    stats = download_dates(fetch, {day: ["AAA", "BBB"]}, tmp_path, limiter=None)
+    assert calls == [("BBB",)] and stats["fetched"] == 1
+    staged = pd.read_parquet(tmp_path / f"{day}.parquet")
+    assert sorted(staged["symbol"].unique()) == ["AAA", "BBB"]
+    calls.clear()
+    download_dates(fetch, {day: ["BBB", "AAA"]}, tmp_path, limiter=None)
+    assert calls == []
+
+
+def test_symbol_with_no_bars_is_remembered_and_not_refetched(tmp_path):
+    calls = []
+
+    def fetch(symbols, day):
+        calls.append(tuple(symbols))
+        return fake_bars([s for s in symbols if s != "NONE"], day)
+
+    day = dt.date(2024, 3, 4)
+    download_dates(fetch, {day: ["AAA", "NONE"]}, tmp_path, limiter=None)
+    calls.clear()
+    download_dates(fetch, {day: ["AAA", "NONE"]}, tmp_path, limiter=None)
+    assert calls == []

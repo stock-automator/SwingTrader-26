@@ -101,3 +101,12 @@ def test_session_without_premarket_bars_counts_zero_volume():
     assert f.loc[days[1], "pm_volume"] == 0 and pd.isna(f.loc[days[1], "pm_last"])
     # Day 3's baseline is day 2's zero volume -> no RVOL rather than infinity.
     assert pd.isna(f.loc[days[2], "pm_rvol"])
+
+
+def test_naive_premarket_stamps_are_utc():
+    # 00:30 UTC on 01-03 is 19:30 NY on 01-02: not a 01-03 premarket bar.
+    days = pd.bdate_range("2024-01-02", periods=2)
+    idx = pd.to_datetime(["2024-01-03 00:30", "2024-01-03 13:00"])
+    pm = pd.DataFrame({"Close": [1.0, 2.0], "Volume": [5.0, 7.0]}, index=idx)
+    f = premarket_features(pm, daily(days), lookback=1, min_periods=1)
+    assert f.loc[days[1], "pm_volume"] == 12.0 - 5.0

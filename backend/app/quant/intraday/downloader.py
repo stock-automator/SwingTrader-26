@@ -2,15 +2,18 @@
 
 `download_dates` fetches one session at a time for every symbol gapping that
 day, in chunks of `chunk` symbols per request, and stages the result as
-`<staging>/<YYYY-MM-DD>.parquet`. A staged file marks the day done, so a
-rerun skips it; a day whose request still fails after retries is left
-unstaged and retried next run. `consolidate` then writes one
+`<staging>/<YYYY-MM-DD>.parquet`, with the requested symbols in
+`<YYYY-MM-DD>.symbols.json`. A rerun fetches only symbols not yet requested
+for that day (a day staged before that file existed counts as complete); a
+day whose request still fails after retries is left as it was and retried
+next run. `consolidate` then writes one
 `<TICKER>.parquet` per symbol.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 import time
 from collections.abc import Callable, Iterable
@@ -93,27 +96,44 @@ def download_dates(
     stats = {"fetched": 0, "skipped": 0, "failed": 0, "requests": 0}
     for day in sorted(plan):
         path = staging / f"{day.isoformat()}.parquet"
+        done_file = path.with_suffix(".symbols.json")
+        wanted = set(plan[day])
+        requested: set[str] = set()
         if path.exists():
+            if not done_file.exists():  # staged before symbol tracking
+                stats["skipped"] += 1
+                continue
+            requested = set(json.loads(done_file.read_text()))
+        todo = sorted(wanted - requested)
+        if not todo:
             stats["skipped"] += 1
             continue
-        frames = []
+        frames = [pd.read_parquet(path)] if path.exists() else []
         try:
-            for syms in _chunks(sorted(set(plan[day])), chunk):
+            fetched = []
+            for syms in _chunks(todo, chunk):
                 if limiter is not None:
                     limiter.wait()
                 stats["requests"] += 1
-                frames.append(
+                fetched.append(
                     with_retry(lambda: fetch(syms, day), attempts=attempts, sleep=sleep)
                 )
         except Exception as exc:
             log.error("%s: giving up this run (%s)", day, type(exc).__name__)
             stats["failed"] += 1
             continue
-        raw = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-        staged = _to_session(raw, session)
+        raw = pd.concat(fetched, ignore_index=True) if fetched else pd.DataFrame()
+        frames.append(_to_session(raw, session))
+        frames = [f for f in frames if not f.empty]
+        staged = (
+            pd.concat(frames, ignore_index=True)
+            if frames
+            else _to_session(raw, session)
+        )
         tmp = path.with_suffix(".tmp")
         staged.to_parquet(tmp)
         tmp.rename(path)
+        done_file.write_text(json.dumps(sorted(requested | wanted)))
         stats["fetched"] += 1
     return stats
 

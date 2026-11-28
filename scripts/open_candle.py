@@ -231,7 +231,8 @@ def cmd_download_5m(args: argparse.Namespace) -> None:
     ]
     wanted = pd.concat(lists)[["date", "ticker"]].drop_duplicates()
     have = bars_index()
-    missing = wanted[~wanted.apply(lambda r: (r.ticker, r.date) in have, axis=1)]
+    known = [(t, d) in have for t, d in zip(wanted["ticker"], wanted["date"])]
+    missing = wanted[~np.array(known, dtype=bool)]
     plan: dict[dt.date, list[str]] = {}
     for r in missing.itertuples(index=False):
         plan.setdefault(r.date.date(), []).append(r.ticker)

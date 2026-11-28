@@ -121,9 +121,9 @@ def test_close_entry_fills_at_next_bar_open():
 
 def test_break_through_gap_fills_at_bar_open_plus_slippage():
     df = green_day()
-    put(df, "09:35", 102.0, 102.1, 101.9, 102.0)  # opens above 101.5
+    put(df, "09:35", 101.8, 101.9, 101.7, 101.8)  # opens above 101.5
     r = simulate_open_candle(df, OCParams(slippage=0.001))
-    assert r["entry"] == pytest.approx(102.0 * 1.001)
+    assert r["entry"] == pytest.approx(101.8 * 1.001)
     # Flat afterwards: exits at the 15:55 close minus slippage.
     assert r["exit_reason"] == "eod" and r["exit"] == pytest.approx(101.0 * 0.999)
 
@@ -376,3 +376,24 @@ def test_exposure_matched_spy_uses_spy_open_to_close_not_the_overnight_gap():
     spy = pd.DataFrame({"Open": [110.0, 100.0], "Close": [121.0, 100.0]}, index=days)
     curve = exposure_matched_spy(spy, pd.Series([0.5, 0.5], index=days), 10_000)
     assert curve.iloc[-1] == pytest.approx(10_000 * (1 + 0.1 * 0.5))
+
+
+def test_close_entry_checks_risk_on_the_real_fill():
+    df = green_day()  # candle close 101, stop 99
+    put(df, "09:35", 99.1, 99.2, 99.05, 99.1)  # opens 0.1 above the stop
+    r = simulate_open_candle(df, OCParams(slippage=0.0, entry="close"))
+    assert r["status"] == "small_risk"
+
+
+def test_close_entry_opening_past_the_stop_is_its_own_status():
+    df = green_day()
+    put(df, "09:35", 98.5, 98.6, 98.4, 98.5)
+    r = simulate_open_candle(df, OCParams(slippage=0.0, entry="close"))
+    assert r["status"] == "gap_past_stop"
+
+
+def test_break_gap_through_beyond_3pct_risk_is_skipped():
+    df = green_day()  # high 101.5, stop 99 (2.5% planned)
+    put(df, "09:35", 103.0, 103.1, 102.9, 103.0)  # fill 103 -> risk 3.9%
+    r = simulate_open_candle(df, P0)
+    assert r["status"] == "large_risk"

@@ -48,3 +48,10 @@ def test_render_lists_each_dataset_with_its_stats(tmp_path):
     md = render_catalog([(ds, dataset_stats(tmp_path))], generated="2026-11-28")
     assert "| demo |" in md and "2020-01-01" in md and "scripts/x.py" in md
     assert "Generated 2026-11-28" in md
+
+
+def test_dataset_glob_limits_files(tmp_path):
+    write(tmp_path / "spy_30min_2020.parquet", "2020-01-01", 3)
+    write(tmp_path / "calendar.parquet", "2010-01-01", 9)
+    s = dataset_stats(tmp_path, pattern="spy_30min_*.parquet")
+    assert s["files"] == 1 and s["rows"] == 3

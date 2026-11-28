@@ -9,12 +9,13 @@
   0.1% of the open -> skip. Stop at the candle's low (long) / high (short).
 - Entry: break of the candle high (low) before 11:00, filled at the level or
   at the bar's open if it opens beyond it; variant: the next bar's open.
-  Planned risk must be 0.2%-3% of the price. Optional VWAP filter: the bar
+  Risk must be 0.2%-3% of the price, both as planned and at the real fill. Optional VWAP filter: the bar
   before entry must close above (long) / below (short) session VWAP.
 - Exit: `target_r` x filled risk, the stop, or the close of `exit_bar`
   (15:55, or 11:25 for an 11:30 time stop); see `resolve_exit`.
 - Portfolio: 1% of start-of-day equity at risk, 25% notional cap, whole
-  shares, at most 3 positions open at once, fills in time order. Optional
+  shares, at most 3 positions open at once, fills in time order. A position
+  exiting on the bar a new one enters still holds its slot (conservative). Optional
   market filter: no long when SPY opens down more than 0.3%, no short when
   it opens up more than 0.3%.
 """
@@ -99,7 +100,7 @@ def simulate_open_candle(
 ) -> dict[str, Any]:
     """One shortlisted ticker-day of 5-minute bars. `status` is one of
     no_first_bar, data_mismatch, doji, small_risk, large_risk, no_trigger,
-    vwap_block or traded."""
+    vwap_block, gap_past_stop or traded."""
     n = p.candle_minutes // 5
     # Compare wall-clock times, not index dtypes (parquet reads back [us]).
     want = [
@@ -159,7 +160,12 @@ def simulate_open_candle(
     entry = raw * (1 + sign * slip)
     risk = sign * (entry - stop)
     if risk <= 0:
-        return {**res, "status": "no_trigger"}
+        return {**res, "status": "gap_past_stop"}
+    # The band applies to the real fill too (gap-through or next-bar open).
+    if risk / entry < p.min_risk_pct:
+        return {**res, "status": "small_risk"}
+    if risk / entry > p.max_risk_pct:
+        return {**res, "status": "large_risk"}
     target = entry + sign * p.target_r * risk
     k, reason, px = resolve_exit(o, h, lo, c, times, i, stop, target, long, p.exit_bar)
     exit_px = px * (1 - sign * slip)

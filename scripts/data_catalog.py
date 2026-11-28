@@ -131,6 +131,7 @@ DATASETS = [
         "all (split + dividend)",
         "scripts/run_etf_strategies.py",
         "SPY only.",
+        pattern="spy_30min_*.parquet",
     ),
     Dataset(
         "earnings_events",
@@ -162,7 +163,9 @@ DATASETS = [
 
 
 def main() -> None:
-    items = [(d, dataset_stats(ROOT / d.path, d.date_column)) for d in DATASETS]
+    items = [
+        (d, dataset_stats(ROOT / d.path, d.date_column, d.pattern)) for d in DATASETS
+    ]
     out = ROOT / "docs" / "data-catalog.md"
     out.write_text(render_catalog(items, generated=dt.date.today().isoformat()))
     print(out.read_text())

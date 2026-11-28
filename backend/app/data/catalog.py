@@ -26,6 +26,7 @@ class Dataset:
     made_by: str
     limits: str
     date_column: str | None = None
+    pattern: str = "*.parquet"
 
 
 def _dates(f: Path, date_column: str | None) -> pd.Series | pd.Index:
@@ -36,9 +37,11 @@ def _dates(f: Path, date_column: str | None) -> pd.Series | pd.Index:
     return pd.read_parquet(f, columns=[]).index
 
 
-def dataset_stats(path: Path, date_column: str | None = None) -> dict:
+def dataset_stats(
+    path: Path, date_column: str | None = None, pattern: str = "*.parquet"
+) -> dict:
     if path.is_dir():
-        files = sorted(f for f in path.glob("*.parquet") if not f.name.startswith("_"))
+        files = sorted(f for f in path.glob(pattern) if not f.name.startswith("_"))
     elif path.exists():
         files = [path]
     else:
