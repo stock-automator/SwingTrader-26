@@ -1,6 +1,6 @@
 # Spec draft: use more capital on A+ setups (Gate 1)
 
-Status: DRAFT, 2026-11-29. Paper only. Touches sizing and orders, so it is
+Status: DECIDED 2026-11-29 (A: "use best knowledge and answer these yourself"). Paper only. Touches sizing and orders, so it is
 the full tier, with `/security-review`.
 
 ## Where the money sits today (paper account)
@@ -54,3 +54,16 @@ This is a choice about A's goals and risk tolerance, not a coding decision.
 2. Risk levels: 1% base / 2% A+, 8% total open-risk cap, 10% kill switch?
 3. Idle cash: a, b or c?
 4. Turn the swing mean-reversion picks off, since they trail SPY?
+
+## Decisions (2026-11-29, delegated by A)
+
+1. **A+ means a tested bucket** (rule 1), never a hand-picked checklist.
+2. **Risk levels as proposed:** 1% base, 2% A+, 8% open-risk cap, 10% kill
+   switch. No strategy qualifies yet, so no A+ code is built until one does
+   (the earnings gap-up after its forward test is the first candidate).
+3. **Idle cash → option c:** the momentum sleeve goes from 30% to 50% of paper
+   equity. It is the one strategy with an out-of-sample edge. The other half
+   stays cash so each strategy's paper result stays measurable. An index
+   holding for real money is A's call later.
+4. **Z-score mean-reversion picks paused** in the paper executor
+   (`PAUSED_STRATEGIES`), because they trail SPY at equal exposure.
