@@ -34,6 +34,9 @@ TIMEOUT = 15
 #: Cycle 03 Gate 1 limits (`PortfolioConfig`), applied to shortlist picks.
 MAX_POSITIONS = 6
 MAX_HEAT_PCT = 0.06
+#: Shortlist strategies whose picks are not placed (2026-11-29: z-score mean
+#: reversion trails SPY at equal exposure in its own scorecard).
+PAUSED_STRATEGIES = frozenset({"zscore_mean_reversion"})
 #: Assumed risk of a held position this executor has no record of.
 UNKNOWN_RISK_PCT = 0.01
 
@@ -149,9 +152,12 @@ def run_once(base_url: str = BASE_URL, session=requests, now=None) -> dict:
         )
 
     for p in picks:
+        t = p["ticker"]
+        if p.get("strategy") in PAUSED_STRATEGIES:
+            out["limited"].append(f"{t}: {p['strategy']} paused")
+            continue
         if not takeable(p):
             continue
-        t = p["ticker"]
         if len(book_held | set(done)) >= MAX_POSITIONS:
             out["limited"].append(f"{t}: max positions ({MAX_POSITIONS})")
             continue

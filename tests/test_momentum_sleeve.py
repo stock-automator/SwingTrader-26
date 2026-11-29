@@ -104,7 +104,7 @@ def test_sleeve_exit_of_held_quantity_passes_a_closed_session(api, market):
 
 
 def test_sleeve_pct_defaults_to_30_percent_and_reads_the_env(monkeypatch):
-    assert Settings().momentum_sleeve_pct == 0.30
+    assert Settings().momentum_sleeve_pct == 0.50
     monkeypatch.setenv("MOMENTUM_SLEEVE_PCT", "0.25")
     get_settings.cache_clear()
     try:
@@ -373,7 +373,10 @@ def sleeve(tmp_path):
     spec = importlib.util.spec_from_file_location("momentum_sleeve_script", SCRIPT)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    settings = Settings(data_dir=tmp_path / "raw", allow_downloads=False)
+    # Amounts below were worked out at a 30% sleeve.
+    settings = Settings(
+        data_dir=tmp_path / "raw", allow_downloads=False, momentum_sleeve_pct=0.30
+    )
     frames, spy = universe()
 
     def run(session, now=DEC_1, frames=frames, spy=spy, clock=None, **kw):
@@ -615,6 +618,7 @@ def swing(tmp_path, monkeypatch):
     spec.loader.exec_module(mod)
     monkeypatch.setattr(mod, "STATE_PATH", tmp_path / "executor_state.json")
     monkeypatch.setattr(mod, "SLEEVE_PATH", tmp_path / "momentum_sleeve.json")
+    monkeypatch.setattr(mod, "PAUSED_STRATEGIES", frozenset())
     mod.SLEEVE_PATH.write_text(
         json.dumps({"holdings": {t: 1.5 for t in SLEEVE_NAMES}, "month": "2026-11"})
     )

@@ -176,7 +176,7 @@ class Settings:
             whose test-period line heads each shortlist section.
         momentum_sleeve_pct: Share of paper account equity the momentum
             sleeve (`execution.momentum_sleeve`) holds, split equally across
-            its names (`MOMENTUM_SLEEVE_PCT`, default 0.30).
+            its names (`MOMENTUM_SLEEVE_PCT`, default 0.50 since 2026-11-29).
 
     Secret fields (API keys, tokens, webhook URLs) are `repr=False`, so
     logging or printing a `Settings` never shows them; reading the attribute
@@ -211,7 +211,7 @@ class Settings:
     scheduler_enabled: bool = True
     shortlist_strategies: tuple[str, ...] = DEFAULT_SHORTLIST_STRATEGIES
     scorecard_path: Path = Path("data/reports/scorecard.json")
-    momentum_sleeve_pct: float = 0.30
+    momentum_sleeve_pct: float = 0.50
 
     @property
     def has_finnhub(self) -> bool:
@@ -283,5 +283,5 @@ def get_settings() -> Settings:
         scorecard_path=Path(
             os.environ.get("SCORECARD_PATH", "data/reports/scorecard.json")
         ),
-        momentum_sleeve_pct=_env_float("MOMENTUM_SLEEVE_PCT", 0.30),
+        momentum_sleeve_pct=_env_float("MOMENTUM_SLEEVE_PCT", 0.50),
     )

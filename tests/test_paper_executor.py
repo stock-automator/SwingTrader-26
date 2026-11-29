@@ -22,6 +22,8 @@ def ex(tmp_path, monkeypatch):
     # The sleeve run reads its own real state file: covered in
     # test_momentum_sleeve.py with tmp paths, stubbed here.
     monkeypatch.setattr(mod, "run_sleeve", lambda: None)
+    # Paused strategies are tested on their own below.
+    monkeypatch.setattr(mod, "PAUSED_STRATEGIES", frozenset())
     return mod
 
 
@@ -274,3 +276,18 @@ def test_positions_error_places_nothing(ex):
         out = ex.run_once(session=s, now=NOW)
         assert s.posts == [] and out["placed"] == []
         assert "positions" in out["reason"]
+
+
+def test_paused_strategy_picks_are_reported_not_placed(ex, monkeypatch):
+    monkeypatch.setattr(ex, "PAUSED_STRATEGIES", frozenset({Z}))
+    s = FakeSession(shortlist((Z, [pick("AAA")]), (ST, [pick("BBB", ST)])))
+    out = ex.run_once(session=s, now=NOW)
+    assert out["placed"] == ["BBB"]
+    assert any("AAA" in x and "paused" in x for x in out["limited"])
+
+
+def test_mean_reversion_is_paused_by_default():
+    spec = importlib.util.spec_from_file_location("pe_default", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert "zscore_mean_reversion" in mod.PAUSED_STRATEGIES
