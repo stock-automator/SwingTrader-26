@@ -291,3 +291,13 @@ def test_mean_reversion_is_paused_by_default():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert "zscore_mean_reversion" in mod.PAUSED_STRATEGIES
+
+
+def test_paused_strategy_in_brief_setups_is_not_placed(ex, monkeypatch):
+    monkeypatch.setattr(ex, "PAUSED_STRATEGIES", frozenset({Z}))
+    paused = {**setup("ZZZ"), "strategy": Z}
+    other = {**setup("OK1"), "strategy": ST}
+    s = FakeSession(Resp(200, {"stale": False, "setups": [paused, other]}))
+    out = ex.run_once(session=s, now=NOW)
+    assert out["placed"] == ["OK1"]
+    assert any("ZZZ" in x and "paused" in x for x in out["limited"])
