@@ -537,6 +537,18 @@ class TestF5RoundTrips:
 
 
 class TestF5WeeklyReport:
+    def test_weekly_report_has_the_scorecard(self, tmp_path, db, fx):
+        settings = _settings(tmp_path, status=_status())
+        journal = tmp_path / "reports" / "earnings_gap_forward.json"
+        journal.parent.mkdir(exist_ok=True)
+        journal.write_text(
+            json.dumps({"days": {"2026-11-20": {"trades": [{"r_multiple": 1.0}]}}})
+        )
+        text = _report(settings).text
+        assert "Scorecard vs backtest" in text
+        assert "1 of 100 trades" in _line(text, "Earnings gap-ups")
+        assert "Momentum sleeve: NOT STARTED" in text or "Momentum sleeve: TOO" in text
+
     def test_f5_this_week_trade_count(self, tmp_path, db, fx):
         settings = _settings(tmp_path, status=_status())
         _ingest(settings)
@@ -572,7 +584,9 @@ class TestF5WeeklyReport:
         _ingest(settings)
         text = _report(settings).text
         assert "n too small (3/30)" in text, text
-        for line in text.splitlines():
+        # The trade record gets no SPY %; the scorecard quotes backtests.
+        record = text.split("Scorecard vs backtest")[0]
+        for line in record.splitlines():
             if "SPY" in line:
                 assert "%" not in line, line
 

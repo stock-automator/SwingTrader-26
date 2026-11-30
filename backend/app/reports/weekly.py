@@ -15,6 +15,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -29,6 +30,7 @@ from ..execution.alpaca_client import AlpacaExecutionClient
 from ..execution.market_clock import NY
 from ..journal.executor import TradeJournal
 from ..journal.fills import ingest_fills, load_fills, open_positions, round_trips
+from . import scorecard
 from .daily import _offline_close, last_cached_close
 
 log = logging.getLogger(__name__)
@@ -99,6 +101,23 @@ def _sleeve_line(settings: Settings, now: datetime) -> str:
     today = now.astimezone(NY).date()
     next_day = momentum_sleeve.next_rebalance(today, state, _offline_close)
     return momentum_sleeve.sleeve_line(state, last_cached_close(settings), next_day)
+
+
+def _scorecard(settings: Settings, now: datetime) -> list[str]:
+    try:
+        state = momentum_sleeve.load_state(settings.momentum_state_path)
+        status = momentum_sleeve.sleeve_status(state, last_cached_close(settings))
+    except (OSError, ValueError):
+        status = {}
+    path = Path(settings.data_dir).parent / "reports" / "earnings_gap_forward.json"
+    try:
+        journal = json.loads(path.read_text()) if path.exists() else {}
+    except (OSError, ValueError):
+        journal = {}
+    today = now.astimezone(NY).date()
+    return scorecard.scorecard_lines(
+        [scorecard.momentum_check(status, today), scorecard.earnings_check(journal)]
+    )
 
 
 def _universe_lines(settings: Settings) -> list[str]:
@@ -172,6 +191,7 @@ def _render(
     lines.append(_spy_line(settings, trades))
     lines.append(f"Open positions: {n_open}")
     lines.append(_sleeve_line(settings, now))
+    lines += _scorecard(settings, now)
     lines += _universe_lines(settings)
     if rate is not None:
         lines.append(
