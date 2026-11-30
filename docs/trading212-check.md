@@ -23,10 +23,12 @@ at the end). Fee and API details change, so recheck before real money.
    conversions (`FX_CONVERSIONS_PER_ROUND_TRIP=0`, a USD balance). If you hold
    GBP and convert on each trade, it should be 2.
 
-## Question for A
+## Answered
 
-Does your Trading 212 account hold USD (so US trades pay no FX fee), or does
-it convert from GBP on every trade?
+A holds a **USD balance** at Trading 212 (told us 23 Nov), so US trades pay
+no FX fee. The repo's `FX_CONVERSIONS_PER_ROUND_TRIP=0` already matches, and
+the costs in our backtests (slippage only) apply. Shorting is still the
+blocker for the short sides.
 
 ## Sources
 
