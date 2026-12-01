@@ -25,10 +25,13 @@ at the end). Fee and API details change, so recheck before real money.
 
 ## Answered
 
-A holds a **USD balance** at Trading 212 (told us 23 Nov), so US trades pay
-no FX fee. The repo's `FX_CONVERSIONS_PER_ROUND_TRIP=0` already matches, and
-the costs in our backtests (slippage only) apply. Shorting is still the
-blocker for the short sides.
+**Corrected 2026-12-01:** A pays the GBP->USD conversion, so each US round
+trip costs about 0.30% in FX. `.env` now sets
+`FX_CONVERSIONS_PER_ROUND_TRIP=2`, so reports net it out. With 0.05% slippage
+that is about 0.20% per side, which is where the earnings gap-up edge went to
+zero in the backtest. Monthly momentum pays it about 10 times a year, which
+is small next to its edge. Holding a USD balance (converting once) would
+remove most of it.
 
 ## Sources
 
