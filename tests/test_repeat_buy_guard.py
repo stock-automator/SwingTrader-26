@@ -65,3 +65,10 @@ def test_lookup_failure_blocks():
 
     assert "unavailable" in repeat_buy_reason("AAA", "buy", None, boom, lambda: [])
     assert "unavailable" in repeat_buy_reason("AAA", "buy", None, lambda: [], boom)
+
+
+def test_any_unfinished_status_and_share_class_spelling_count():
+    review = [order("BRK.B", status="pending_review")]
+    r = repeat_buy_reason("BRK-B", "buy", None, lambda: [], lambda: review)
+    assert r and "open buy order" in r
+    assert repeat_buy_reason("BRK-B", "buy", None, lambda: [pos("BRK.B")], lambda: [])

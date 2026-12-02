@@ -135,17 +135,18 @@ def intent_for(
     return "EXIT" if held >= qty > 0 else "ENTRY"
 
 
-#: Alpaca order states that are still working (not filled, cancelled or done).
-WORKING_ORDER_STATES = frozenset(
-    {
-        "new",
-        "accepted",
-        "pending_new",
-        "partially_filled",
-        "held",
-        "accepted_for_bidding",
-    }
+#: Alpaca order states that are finished; anything else is still working
+#: (incl. pending_review, pending_replace, held, done_for_day).
+FINISHED_ORDER_STATES = frozenset(
+    {"filled", "canceled", "cancelled", "expired", "rejected", "replaced"}
 )
+
+
+def _norm(symbol: object) -> str:
+    """BRK.B, BRK-B and BRK/B are the same security."""
+    return str(symbol or "").upper().replace(".", "-").replace("/", "-")
+
+
 #: The momentum sleeve's rebalance orders may add to a name it already holds.
 SLEEVE_TAG_PREFIX = "mom-"
 
@@ -164,7 +165,7 @@ def repeat_buy_reason(
     the same names every 30 minutes)."""
     if side.lower() != "buy":
         return None
-    symbol = ticker.upper()
+    symbol = _norm(ticker)
     try:
         orders = open_orders()
         positions = held_positions()
@@ -176,15 +177,15 @@ def repeat_buy_reason(
         )
     for o in orders:
         if (
-            str(o.get("symbol", "")).upper() == symbol
+            _norm(o.get("symbol")) == symbol
             and str(o.get("side", "")).lower() == "buy"
-            and str(o.get("status", "")).lower() in WORKING_ORDER_STATES
+            and str(o.get("status", "")).lower() not in FINISHED_ORDER_STATES
         ):
             return f"An open buy order for {symbol} is already working - no repeat buy."
     if (client_order_id or "").startswith(SLEEVE_TAG_PREFIX):
         return None
     if any(
-        str(p.get("symbol", "")).upper() == symbol and float(p.get("qty") or 0) != 0
+        _norm(p.get("symbol")) == symbol and float(p.get("qty") or 0) != 0
         for p in positions
     ):
         return f"The account already holds {symbol} - no repeat buy."
