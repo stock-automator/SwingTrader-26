@@ -243,6 +243,25 @@ class AlpacaExecutionClient:
         client = self._require_client()
         return [_position_to_dict(p) for p in client.get_all_positions()]
 
+    def get_open_orders(self) -> list[dict]:
+        """Every working (not yet filled or cancelled) paper order as
+        `{symbol, side, status, client_order_id}`. Raises
+        `AlpacaNotConfiguredError` if no credentials are set."""
+        from alpaca.trading.enums import QueryOrderStatus
+        from alpaca.trading.requests import GetOrdersRequest
+
+        client = self._require_client()
+        orders = client.get_orders(GetOrdersRequest(status=QueryOrderStatus.OPEN))
+        return [
+            {
+                "symbol": o.symbol,
+                "side": str(getattr(o.side, "value", o.side)),
+                "status": str(getattr(o.status, "value", o.status)),
+                "client_order_id": o.client_order_id,
+            }
+            for o in orders
+        ]
+
     def get_portfolio_history(self, period: str = "1M", timeframe: str = "1D") -> dict:
         """Equity curve over `period` (e.g. `"1M"`, `"1W"`, `"1A"`), bucketed
         at `timeframe` (e.g. `"1D"`, `"1H"`). Raises

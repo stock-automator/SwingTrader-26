@@ -112,6 +112,12 @@ class TestSubmitAlpacaOrder:
             def cancel_order(self, order_id):
                 return True
 
+            def get_positions(self):
+                return []
+
+            def get_open_orders(self):
+                return []
+
         monkeypatch.setattr(
             "backend.app.api.orders.AlpacaExecutionClient", _FakeAlpacaClient
         )

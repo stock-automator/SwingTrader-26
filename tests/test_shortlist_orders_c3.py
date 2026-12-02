@@ -38,6 +38,10 @@ class _Recorder:
             submitted_at=None,
         )
 
+    def get_orders(self, *args, **kwargs):
+
+        return []
+
     def get_all_positions(self):
         return []
 

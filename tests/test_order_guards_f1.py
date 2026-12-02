@@ -221,6 +221,10 @@ class _CountingTradingClient:
         self.submits = 0
         self.positions = positions if positions is not None else []
 
+    def get_orders(self, *args, **kwargs):
+
+        return []
+
     def get_all_positions(self):
         return list(self.positions)
 
@@ -447,6 +451,9 @@ def broker_spy(monkeypatch):
 
         def submit_limit_order(self, ticker, qty, side, limit_price):
             return {"id": "alp-1", "status": "accepted"}
+
+        def get_open_orders(self):
+            return []
 
         def get_positions(self):
             return list(_HELD)

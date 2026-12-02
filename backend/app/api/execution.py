@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from ..config import Settings, get_settings
 from ..execution.alpaca_client import AlpacaExecutionClient, AlpacaNotConfiguredError
-from ..execution.guards import enforce_order_guards, intent_for
+from ..execution.guards import enforce_order_guards, intent_for, repeat_buy_reason
 from ..execution.market_clock import MarketClock, get_market_clock
 from .schemas import (
     AlpacaAccountResponse,
@@ -57,8 +57,12 @@ def raise_if_blocked(
     held_positions: Callable[[], list[dict]] | None,
     settings: Settings,
     clock: MarketClock,
+    open_orders: Callable[[], list[dict]] | None = None,
+    client_order_id: str | None = None,
 ) -> None:
-    """422 with every reason if `enforce_order_guards` blocks this order.
+    """422 with every reason if `enforce_order_guards` blocks this order,
+    or (with a broker to ask) if an ENTRY buy repeats a holding or a working
+    buy order (`repeat_buy_reason`).
     Shared by both order routes (`/execution/orders`, `/orders/submit`).
     An explicit `intent="ENTRY"` always guards; `"EXIT"` is only honoured
     when `intent_for` proves it from `held_positions`."""
@@ -66,10 +70,17 @@ def raise_if_blocked(
         "ENTRY" if intent == "ENTRY" else intent_for(ticker, side, qty, held_positions)
     )
     result = enforce_order_guards(ticker, resolved, settings, clock)
-    if not result.allowed:
+    reasons = list(result.reasons)
+    if resolved == "ENTRY" and held_positions is not None and open_orders is not None:
+        repeat = repeat_buy_reason(
+            ticker, side, client_order_id, held_positions, open_orders
+        )
+        if repeat:
+            reasons.append(repeat)
+    if reasons:
         raise HTTPException(
             status_code=422,
-            detail=f"Order blocked ({resolved}): " + " ".join(result.reasons),
+            detail=f"Order blocked ({resolved}): " + " ".join(reasons),
         )
 
 
@@ -90,6 +101,8 @@ def submit_order(
         client.get_positions,
         settings,
         clock,
+        open_orders=client.get_open_orders,
+        client_order_id=request.client_order_id,
     )
 
     try:

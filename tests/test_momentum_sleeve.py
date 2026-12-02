@@ -60,6 +60,7 @@ def api(market):
     sdk = _RecordingSdk()
     fake = AlpacaExecutionClient("key", "secret", client=sdk)
     fake.get_positions = lambda: [{"symbol": "AAPL", "side": "long", "qty": 3.0}]
+    fake.get_open_orders = lambda: []
     app.dependency_overrides[execution_module._client] = lambda: fake
     app.dependency_overrides[get_settings] = lambda: Settings()
     yield TestClient(app), sdk

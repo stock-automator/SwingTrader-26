@@ -56,6 +56,10 @@ def _fake_order():
 
 
 class _FakeTradingClient:
+    #: Orders below buy AAPL; holding it would trip the repeat-buy guard.
+    def __init__(self, holds_aapl: bool = False):
+        self.holds_aapl = holds_aapl
+
     def submit_order(self, order_data):
         return _fake_order()
 
@@ -74,7 +78,12 @@ class _FakeTradingClient:
             portfolio_value="10000",
         )
 
+    def get_orders(self, *args, **kwargs):
+        return []
+
     def get_all_positions(self):
+        if not self.holds_aapl:
+            return []
         return [
             SimpleNamespace(
                 symbol="AAPL",
@@ -100,8 +109,9 @@ class _FakeTradingClient:
         )
 
 
-def _override_with_configured_client():
-    fake_client = AlpacaExecutionClient("key", "secret", client=_FakeTradingClient())
+def _override_with_configured_client(holds_aapl: bool = False):
+    fake = _FakeTradingClient(holds_aapl)
+    fake_client = AlpacaExecutionClient("key", "secret", client=fake)
     app.dependency_overrides[execution_module._client] = lambda: fake_client
 
 
@@ -224,7 +234,7 @@ class TestAccount:
 
 class TestPositions:
     def test_returns_open_positions(self, client):
-        _override_with_configured_client()
+        _override_with_configured_client(holds_aapl=True)
         response = client.get("/api/v1/execution/positions")
         assert response.status_code == 200
         positions = response.json()["positions"]
@@ -336,6 +346,12 @@ class TestClientRaisesMidRequest:
             def __init__(self):
                 super().__init__("key", "secret")
 
+            def get_positions(self):
+                return []
+
+            def get_open_orders(self):
+                return []
+
             def submit_market_order(self, *a, **k):
                 raise AlpacaNotConfiguredError("revoked mid-flight")
 
@@ -345,3 +361,15 @@ class TestClientRaisesMidRequest:
             json={"ticker": "AAPL", "side": "buy", "qty": 10, "order_type": "MARKET"},
         )
         assert response.status_code == 503
+
+
+class TestRepeatBuyGuard:
+    def test_buying_a_held_symbol_is_422(self, client, monkeypatch, market):
+        _override_with_configured_client(holds_aapl=True)
+        TestDispatchGuards._set(None, monkeypatch, market)
+        response = client.post(
+            "/api/v1/execution/orders",
+            json={"ticker": "AAPL", "side": "buy", "qty": 1, "order_type": "MARKET"},
+        )
+        assert response.status_code == 422
+        assert "already holds AAPL" in response.json()["detail"]

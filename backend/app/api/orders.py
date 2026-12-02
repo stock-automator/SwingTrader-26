@@ -263,6 +263,8 @@ async def submit_order(
         (lambda: alpaca.get_positions()) if alpaca is not None else None,
         settings,
         clock,
+        (lambda: alpaca.get_open_orders()) if alpaca is not None else None,
+        getattr(request, "client_order_id", None),
     )
 
     broker: ExecutionBroker = AlpacaBroker(alpaca) if alpaca else PaperBroker()

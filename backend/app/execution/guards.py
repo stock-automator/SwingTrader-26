@@ -135,6 +135,62 @@ def intent_for(
     return "EXIT" if held >= qty > 0 else "ENTRY"
 
 
+#: Alpaca order states that are still working (not filled, cancelled or done).
+WORKING_ORDER_STATES = frozenset(
+    {
+        "new",
+        "accepted",
+        "pending_new",
+        "partially_filled",
+        "held",
+        "accepted_for_bidding",
+    }
+)
+#: The momentum sleeve's rebalance orders may add to a name it already holds.
+SLEEVE_TAG_PREFIX = "mom-"
+
+
+def repeat_buy_reason(
+    ticker: str,
+    side: str,
+    client_order_id: str | None,
+    held_positions: Callable[[], list[dict]],
+    open_orders: Callable[[], list[dict]],
+) -> str | None:
+    """Why a new buy repeats one already in place, or `None`. Blocks a buy
+    while a buy order for the symbol is still working, and a buy of a symbol
+    already held unless it is a momentum sleeve rebalance (`mom-` tag). Fails
+    closed when either lookup fails (2026-12-01: the old Hermes bot re-bought
+    the same names every 30 minutes)."""
+    if side.lower() != "buy":
+        return None
+    symbol = ticker.upper()
+    try:
+        orders = open_orders()
+        positions = held_positions()
+    except Exception as exc:  # fail closed: can't prove it isn't a repeat
+        log.warning("order guard: repeat-buy lookup failed for %s: %s", symbol, exc)
+        return (
+            f"Positions/orders unavailable for {symbol} - entry blocked "
+            f"({type(exc).__name__})."
+        )
+    for o in orders:
+        if (
+            str(o.get("symbol", "")).upper() == symbol
+            and str(o.get("side", "")).lower() == "buy"
+            and str(o.get("status", "")).lower() in WORKING_ORDER_STATES
+        ):
+            return f"An open buy order for {symbol} is already working - no repeat buy."
+    if (client_order_id or "").startswith(SLEEVE_TAG_PREFIX):
+        return None
+    if any(
+        str(p.get("symbol", "")).upper() == symbol and float(p.get("qty") or 0) != 0
+        for p in positions
+    ):
+        return f"The account already holds {symbol} - no repeat buy."
+    return None
+
+
 def _session_reasons(
     now: pd.Timestamp, settings: Settings, clock: MarketClock
 ) -> list[str]:
